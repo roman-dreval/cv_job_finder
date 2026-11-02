@@ -284,3 +284,12 @@ def test_older_readers_get_their_fields():
     r = verdict(answer())
     assert (r["have"], r["missing"], r["summary"]) == (["Python", "SQL", "Git"], ["Docker"], r["about"])
     assert r["extraction"] == answer()
+
+
+def test_an_ad_asking_for_students_is_no_degree_warning():
+    line = "Studying for a Degree in Computer Science or similar"
+    r = verdict(answer(conditions=[{"kind": "education", "quote": line}]), with_text(line + "."))
+    assert asks(r)[1:] == [("education", "info")]  # the profile is studying: what the ad asks
+    r = verdict(answer(conditions=[{"kind": "education", "quote": line}]), with_text(line + "."),
+                s=replace(S, education="none"))
+    assert asks(r)[1:] == [("education", "warn")]

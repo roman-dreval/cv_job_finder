@@ -25,6 +25,8 @@ DEGREE_WORDS = {
                 r"vysok\w* škol\w*",
 }
 DEGREE_RANK = {"phd": 3, "master": 2, "bachelor": 1}
+STUDYING = re.compile(r"\bstudying\b|\bstudents?\b|currently enrolled|studuješ|studující|študent\w*|student\w*",
+                      re.IGNORECASE)  # an ad asking for students: studying is what it wants
 EXPERIENCE_YEARS = {"none": 0, "under1": 0.5, "1-2": 2, "3-5": 5, "5plus": 10}
 FAR_YEARS = 2.5  # years asked beyond the profile's that make a job a Maybe (3+ for "Under 1 year")
 LEVEL_RANK = {level: rank for rank, level in enumerate(LEVELS)}  # intern 0 … lead 4
@@ -309,6 +311,8 @@ def _conditions(answer: dict, text: str, s: Settings, rows: list, doubts: list) 
         elif kind == "education":
             need = next((DEGREE_RANK[degree] for degree, words in DEGREE_WORDS.items()
                          if re.search(words, quote, re.IGNORECASE)), 0)
+            if STUDYING.search(quote):
+                need = min(need, EDUCATION_RANK["studying"])  # "Studying for a degree in CS": a student fits
             mark = "warn" if need > EDUCATION_RANK.get(s.education, 0) else "info"
         elif kind == "workplace":
             places = {place for place in (s.city, juniorguru_place(s.city)) if place}
