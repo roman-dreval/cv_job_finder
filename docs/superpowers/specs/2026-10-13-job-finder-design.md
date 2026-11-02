@@ -1232,8 +1232,11 @@ listed» (источник перестал их показывать, `gone_at`
 
 ### 27.3. Вердикт: три ответа автора
 По порядку, первое сработавшее решает:
-1. **Не моё**: среди типов работы есть не-айтишный, или ни один тип не из областей профиля (Full-stack совместим
-   с Backend и Frontend, «Other IT» проходит всегда). Причина: тип и фраза `about`.
+1. **Не моё**: главный (первый) тип работы не-айтишный, или ни один тип не из областей профиля (Full-stack
+   совместим с Backend и Frontend, «Other IT» проходит всегда). Причина: тип и фраза `about`. Сначала решал любой
+   не-айтишный тип (так подобрано на консультанте EY), но на 100 свежих вакансиях это прятало айти-работу в
+   консалтинговых фирмах (тестирование на проникновение, облако AWS): консультант по финансам, рискам или аудиту
+   теперь «Consulting / finance» первым, айти-консультант — айти-тип первым (правила модели, 27.8).
 2. **Под вопросом**: требуемого языка нет в профиле, или он выше профиля на 2 ступени и больше (чешский и
    словацкий засчитываются друг за друга); объявление на чешском без указанного уровня (27.2) при чешском в
    профиле ниже B2; требуемые годы ≥ опыт профиля + 2,5 (None 0, Under 1 year 0,5, 1–2 2, 3–5 5, 5+ 10);
@@ -1299,7 +1302,8 @@ work - what the person will do:
   "Other IT": IT work none of those fit, e.g. an IT analyst who writes specifications, an implementation specialist;
   "Teaching": teaching or tutoring people, coding lessons included;
   "Consulting / finance": advising client companies on finance, risk, accounting, audit or strategy, also when the
-  work uses data, statistics or models;
+  work uses data, statistics or models: then it comes first; a consultant who does IT work for clients (security
+  testing, cloud, software, data engineering) does IT work, and its kind comes first;
   "Sales / marketing / customer service": selling, marketing, recruiting, or customer care that isn't technical support;
   "Other non-IT": any other job outside IT.
 

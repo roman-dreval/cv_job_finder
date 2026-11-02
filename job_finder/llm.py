@@ -57,7 +57,8 @@ work - what the person will do:
   "Other IT": IT work none of those fit, e.g. an IT analyst who writes specifications, an implementation specialist;
   "Teaching": teaching or tutoring people, coding lessons included;
   "Consulting / finance": advising client companies on finance, risk, accounting, audit or strategy, also when the
-  work uses data, statistics or models;
+  work uses data, statistics or models: then it comes first; a consultant who does IT work for clients (security
+  testing, cloud, software, data engineering) does IT work, and its kind comes first;
   "Sales / marketing / customer service": selling, marketing, recruiting, or customer care that isn't technical support;
   "Other non-IT": any other job outside IT.
 

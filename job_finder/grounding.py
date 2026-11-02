@@ -352,9 +352,8 @@ def verdict(answer: dict, job: Job, cv_text: str, s: Settings) -> dict:
         wanted |= {"Backend", "Frontend"}
     if wanted & {"Backend", "Frontend"}:
         wanted.add("Full-stack")
-    other = next((kind for kind in types if kind in llm.NOT_IT), None)  # partly consulting is no IT job
-    if other is None and not any(kind in wanted for kind in types):
-        other = types[0]
+    # The main kind of work decides (the model writes it first): a penetration tester at a consultancy does IT work
+    other = types[0] if types[0] in llm.NOT_IT or not any(kind in wanted for kind in types) else None
 
     must = _skills(_quoted(answer.get("must_have"), text), True, named, known, cv_text)
     nice = _skills(_quoted(answer.get("nice_to_have"), text), False, named, known, cv_text)

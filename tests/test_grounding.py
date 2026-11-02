@@ -164,9 +164,13 @@ def test_the_score_follows_the_skills():
 
 
 def test_not_your_kind_of_work():
-    for types in (["Teaching"], ["Data / analytics", "Consulting / finance"], ["Mobile"]):
+    for types in (["Teaching"], ["Consulting / finance", "Data / analytics"], ["Mobile"]):
         r = verdict(answer(work={**answer()["work"], "types": types}))
         assert (r["verdict"], r["score"]) == ("Not for you", 2)
+    # The main kind of work decides (the model writes it first): a penetration tester at a consultancy is IT work
+    for types in (["Security", "Consulting / finance"], ["Data / analytics", "Sales / marketing / customer service"]):
+        assert verdict(answer(work={**answer()["work"], "types": types}), s=replace(S, areas=["Security", "Data / analytics"]))[
+            "verdict"] == "Apply"
     assert verdict(answer(work={**answer()["work"], "types": ["Teaching"]}))["reason"] == \
         "Not your kind of work: Teaching — Backend services in Python."
     assert verdict(answer(work={**answer()["work"], "types": ["Other IT"]}))["verdict"] == "Apply"
