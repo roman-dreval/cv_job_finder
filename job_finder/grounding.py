@@ -75,6 +75,10 @@ GENERIC = re.compile(r"debug\w*|troubleshoot\w*|code reviews?|refactor\w*|bug[- 
                      r"software development (?:life ?cycle|process)|sdlc|clean code|best practices|"
                      r"performance optimi[sz]\w*", re.IGNORECASE)
 GENERIC_TECH = {"Debugging/performance"}
+# CV lines that name no skill of the candidate's: what they are still learning, and schools
+LEARNING = re.compile(r"\bin progress\b|not (?:yet )?(?:to be presented as )?done|currently learning|učím se",
+                      re.IGNORECASE)
+SCHOOL = re.compile(r"universit\w*|univerzit\w*|college|school|škol\w*|fakult\w*|faculty", re.IGNORECASE)
 # Technologies close enough: the CV has one of a group, the ad asks for another → similar
 SIMILAR = [{"Django", "Flask", "FastAPI"}, {"React", "Vue", "Angular", "Frontend (any)"},
            {"SQL", "PostgreSQL", "MySQL"}, {"MongoDB", "Redis", "NoSQL", "Elasticsearch"},
@@ -127,11 +131,19 @@ def spans(text: str) -> list[tuple[int, int, str]]:
     return kept
 
 
+def _cv_lines(cv_text: str, schools: bool = True) -> list[str]:
+    """The CV's lines about what the candidate can do: not what they are still learning ("In progress: pytest", the
+    author's CV says not to present it as done), and without schools if asked ("University of Finance" is no finance
+    knowledge)."""
+    return [line for line in cv_text.splitlines()
+            if not LEARNING.search(line) and (schools or not SCHOOL.search(line))]
+
+
 @functools.lru_cache(maxsize=4)
 def cv_technologies(cv_text: str) -> frozenset[str]:
     """The candidate's technologies, from the CV (the same text for every job of a pass or a recount; frozen: the
     cache hands the same set to everyone)."""
-    return frozenset(technologies(cv_text))
+    return frozenset(technologies("\n".join(_cv_lines(cv_text))))
 
 
 def _ordered(names: set[str]) -> str:
@@ -169,7 +181,8 @@ def _phrase_in_cv(text: str, cv_text: str) -> bool:
     if not words:
         return False
     stems = [re.compile(r"\b" + re.escape(word[:max(4, len(word) - 3)]), re.IGNORECASE) for word in words]
-    return any(all(stem.search(line) for stem in stems) for line in re.split(r"[\n.;]", cv_text))
+    return any(all(stem.search(part) for stem in stems)
+               for line in _cv_lines(cv_text, schools=False) for part in re.split(r"[.;]", line))
 
 
 def match(skill: str, named: set[str], known: set[str], cv_text: str) -> str:
@@ -200,9 +213,8 @@ def _skills(items, required: bool, named: set[str], known: set[str], cv_text: st
         found = technologies(_core(text))
         if found <= GENERIC_TECH and (found or GENERIC.search(text)):
             continue
-        if (found and not found & named) or YEARS.search(text) or (
-                not found and (SOFT_SKILLS.search(text) or OTHER_FACTS.search(text))):
-            continue
+        if YEARS.search(text) or (not found and (SOFT_SKILLS.search(text) or OTHER_FACTS.search(text))):
+            continue  # a technology the dictionary can't find in a Czech ad stays: "statistika" is Statistics
         kept.append({"skill": text, "required": required, "match": match(text, named, known, cv_text)})
     return kept
 

@@ -138,7 +138,7 @@ def test_what_is_not_a_requirement_to_check_is_left_out():
                                       "Bachelor's degree in CS", "Fluent English", "analytical thinking",
                                       "3+ years Python", "teamwork", "Vue.js",
                                       "Economics, finance or another quantitative field"], nice_to_have=[]))
-    assert marks(result["must"]) == [("Python", "yes")]  # Vue.js: the ad doesn't name it
+    assert marks(result["must"]) == [("Python", "yes"), ("Vue.js", "no")]  # Vue.js stays: missing, not left out
 
 
 def test_databases_mean_sql():
@@ -234,7 +234,7 @@ def test_czech_and_slovak_count_for_each_other():
 
 def test_a_required_citizenship_is_a_warning():
     bis = replace(AD, description="Required: Python, SQL, Git. Trestní bezúhonnost. Státní občanství ČR.")
-    result = verdict(facts(citizenship="Czech"), bis)
+    result = verdict(facts(citizenship="Czech", nice_to_have=[]), bis)  # Docker isn't in this ad
     # The score stays (the profile has no citizenship to compare with); the card warns
     assert (result["verdict"], result["score"]) == ("Strong fit", 10)
     assert result["reason"] == "3 of 3 must-haves · ⚠ Requires Czech citizenship"
@@ -303,7 +303,8 @@ def test_another_main_language_is_a_stretch():
 def test_skills_are_checked_against_the_ad_and_the_cv():
     result = verdict(facts(must_have=["Python", "Vue.js", "teamwork", "3+ years Python", "Django (has FastAPI)"],
                            nice_to_have=[]), with_text("Django"))
-    assert marks(result["must"]) == [("Python", "yes"), ("Django (has FastAPI)", "similar")]
+    # Vue.js isn't written in this ad, yet the model read it there: it stays, as missing (spec section 27.3)
+    assert marks(result["must"]) == [("Python", "yes"), ("Vue.js", "no"), ("Django (has FastAPI)", "similar")]
 
 
 def test_technologies_in_the_title_are_must_haves():
@@ -339,3 +340,22 @@ def test_the_ads_languages_count_even_when_the_model_lists_cv_skills():
 def test_other_it_is_no_wildcard_next_to_another_area():
     result = verdict(facts(areas=["Machine learning / AI", "Other IT"]))
     assert (result["verdict"], result["reason"]) == ("Other area", "Machine learning / AI isn't one of your areas")
+
+
+def test_what_the_cv_is_still_learning_is_no_skill():
+    cv = CV + "\nIn progress, NOT to be presented as done: pytest, Docker Compose"
+    result = verdict(facts(must_have=["Python", "pytest"]), with_text("pytest"), cv=cv)
+    assert marks(result["must"])[1] == ("pytest", "no")
+    assert "Testing" not in grounding.cv_technologies(cv)
+
+
+def test_the_school_name_is_no_knowledge():
+    cv = CV + "\n### University of Finance and Administration, Prague"
+    assert marks(verdict(facts(must_have=["Python", "Finance knowledge"]), cv=cv)["must"])[1] == (
+        "Finance knowledge", "no")
+
+
+def test_a_requirement_of_a_czech_ad_stays_even_when_the_dictionary_cant_find_it():
+    czech = replace(AD, description="Musí tě bavit statistika a datová analýza. Python.")
+    assert marks(verdict(facts(must_have=["Python", "Statistics"]), czech)["must"]) == [
+        ("Python", "yes"), ("Statistics", "no")]
