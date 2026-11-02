@@ -19,3 +19,6 @@ cache/
 build/
 dist/
 *.spec
+
+# The author's labelled ads (truth set, spec 27.6): job texts and opinions stay local
+/truth/
