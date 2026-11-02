@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from job_finder import config, grounding, hardware, llm
+from job_finder import config, hardware, llm, settings
 from job_finder.settings import Settings
 from job_finder.sources import Job
 
@@ -20,10 +20,10 @@ class FakeResponse:
         return self._data
 
 
-def test_evaluate_sends_only_the_truncated_ad(monkeypatch):
+def test_evaluate_sends_the_ad_text_the_quotes_are_checked_against(monkeypatch):
     sent = {}
-    answer = {"requirements": [{"requirement": "Python", "required": True, "match": "yes"}], "blockers": [],
-              "summary": "Good fit"}
+    answer = {"work": {"about": "Python services.", "quote": "x", "types": ["Backend"]}, "languages": [],
+              "conditions": [], "must_have": [], "nice_to_have": []}
 
     def fake_post(url, **kwargs):
         sent.update(url=url, **kwargs)
@@ -42,10 +42,10 @@ def test_evaluate_sends_only_the_truncated_ad(monkeypatch):
     assert body["response_format"]["type"] == "json_schema"
     assert body["messages"][0]["content"] == "RULES-TEXT"  # no CV: the model can't list the candidate's skills
     assert body["reasoning_effort"] == "none"  # no thinking: it ate the whole answer of Gemma 4 and took 30 s
-    user = body["messages"][1]["content"]
-    assert "Python Dev" in user and "ACME" in user and "Prague" in user
-    assert user.count("x") == config.MAX_DESCRIPTION_CHARS
-    assert user.startswith("Title: Python Dev\nCompany: ACME\nLocation: Prague\nSource: Jobicy\n\n")
+    assert body["max_tokens"] == 2000  # quotes make the answer twice as long as before (spec section 27.1)
+    # The program checks the quotes against exactly this text
+    assert body["messages"][1]["content"] == llm.ad_text(job) == (
+        "Title: Python Dev\nCompany: ACME\nLocation: Prague\nSource: Jobicy\n\n" + "x" * config.MAX_DESCRIPTION_CHARS)
 
 
 def test_evaluate_rejects_answer_from_another_model(monkeypatch):
@@ -90,7 +90,6 @@ def test_the_rules_are_the_same_for_everyone():
     assert rules == llm.render_rules(replace(s, city="Praha", levels=["senior"], languages={"English": "B2"},
                                              education="master", areas=["Frontend"]))
     assert "Brno" not in rules and "Kotlin" not in rules and "Russian" not in rules
-    assert rules.endswith("Write all texts in English, as plain text without Markdown." + chr(10))
 
 
 def test_fingerprint_ignores_the_profile():
@@ -149,34 +148,18 @@ def test_clean_output():
     assert llm.clean_output("x" * 500) == "x" * 300
 
 
-def test_evaluate_ends_the_ad_with_the_programs_facts(monkeypatch):
-    sent = {}
-    answer = {"requirements": [], "blockers": [], "summary": ""}
-
-    def fake_post(url, **kwargs):
-        sent.update(kwargs)
-        return FakeResponse({"model": config.MODEL_ID, "choices": [{"message": {"content": json.dumps(answer)}}]})
-
-    monkeypatch.setattr(llm.requests, "post", fake_post)
-    job = Job(url="u", source="Jobicy", title="Dev", company="A", city="", published="", description="We use C#.")
-    llm.evaluate(job, "RULES", "Technologies a program found written in this ad: C#/.NET.")
-    assert sent["json"]["messages"][1]["content"].endswith(
-        "We use C#.\n\nTechnologies a program found written in this ad: C#/.NET.")
-
-
-def test_the_rules_ask_for_the_ads_facts_without_the_candidate():
+def test_the_model_quotes_before_it_concludes():
+    # The answer's fields come in this order, so the model writes the ad's words before its conclusion about them
+    props = llm.SCHEMA["properties"]
+    assert list(props) == ["work", "languages", "conditions", "must_have", "nice_to_have"]
+    assert list(props["work"]["properties"]) == ["about", "quote", "types"]
+    assert list(props["languages"]["items"]["properties"]) == ["language", "quote", "level", "required"]
+    assert props["work"]["properties"]["types"]["items"]["enum"] == [*settings.AREAS, "Other IT", *llm.NOT_IT]
+    assert props["conditions"]["items"]["properties"]["kind"]["enum"] == llm.KINDS
+    for key in ("must_have", "nice_to_have"):
+        assert props[key]["maxItems"] == 8 and list(props[key]["items"]["properties"]) == ["skill", "quote"]
+    assert set(llm.SCHEMA["required"]) == set(props)
     rules = llm.render_rules(Settings())
-    assert "You don't see the candidate" in rules and "CV" not in rules
-    assert "at most 8" in rules and 'write them together with "or"' in rules
-    assert "not what the person will do or learn" in rules and "never from its duties" in rules
-    assert "nor an interest it hopes for" in rules and "fields of study" in rules
-    assert "Machine learning / AI" in rules and '"Not IT"' in rules  # the areas to choose from
-    properties = llm.SCHEMA["properties"]
-    areas = properties["areas"]["items"]["enum"]
-    assert areas[:2] == ["Backend", "Frontend"] and "Not IT" in areas
-    assert properties["degree"]["enum"] == list(grounding.DEGREES)
-    assert properties["citizenship"] == {"type": "string"} and "citizenship — the citizenship" in rules
-    assert "doesn't discriminate" in rules
-    for key in ("must_have", "nice_to_have"):  # the ad's words; the program decides what the CV has
-        assert properties[key] == {"type": "array", "items": {"type": "string"}, "maxItems": 8}
-    assert set(llm.SCHEMA["required"]) == set(properties)
+    assert "You don't see the candidate" in rules and "CV" not in rules  # the program compares, not the model
+    assert "copied exactly" in rules and "{areas}" not in rules
+    assert all(f'"{area}"' in rules for area in settings.AREAS)

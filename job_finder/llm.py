@@ -10,72 +10,75 @@ import time
 import requests
 
 from job_finder import config, hardware
-from job_finder.settings import AREAS, LEVELS, Settings
+from job_finder.settings import AREAS, Settings
 from job_finder.sources import Job
 
 log = logging.getLogger(__name__)
 
-_SKILLS = {"type": "array", "items": {"type": "string"}, "maxItems": 8}  # as the ad writes them
-# The model takes the facts out of the ad; the program compares them with the profile (grounding.verdict)
+# The kinds of work the model chooses from: the profile's areas, IT outside them, and work outside IT
+NOT_IT = ["Teaching", "Consulting / finance", "Sales / marketing / customer service", "Other non-IT"]
+TYPES = [*AREAS, "Other IT", *NOT_IT]
+KINDS = ["experience", "seniority", "education", "workplace", "pay", "citizenship", "hours"]
+
+
+def _quoted(**fields) -> dict:
+    return {"type": "object", "properties": {**fields}, "required": list(fields), "additionalProperties": False}
+
+
+_TEXT = {"type": "string"}
+_SKILLS = {"type": "array", "maxItems": 8, "items": _quoted(skill=_TEXT, quote=_TEXT)}
+# The model copies the ad's words for every fact, before what it makes of them (spec section 27.1): the program
+# checks the quotes and decides (grounding.verdict)
 SCHEMA = {
     "type": "object",
     "properties": {
-        "areas": {"type": "array", "items": {"type": "string", "enum": [*AREAS, "Other IT", "Not IT"]}},
-        "seniority": {"type": "string", "enum": [*LEVELS, "not stated"]},
-        "min_years": {"type": "integer"},
-        "degree": {"type": "string", "enum": ["none", "bachelor", "master", "phd"]},
-        "students_welcome": {"type": "boolean"},
-        "languages": {"type": "array", "items": {
-            "type": "object",
-            "properties": {"language": {"type": "string"},
-                           "level": {"type": "string",
-                                     "enum": ["A1", "A2", "B1", "B2", "C1", "C2", "native", "not stated"]}},
-            "required": ["language", "level"],
-            "additionalProperties": False,
-        }},
-        "citizenship": {"type": "string"},
-        "workplace": {"type": "string", "enum": ["office", "hybrid", "remote", "not stated"]},
-        "place": {"type": "string"},
+        "work": _quoted(about=_TEXT, quote=_TEXT, types={"type": "array", "minItems": 1, "maxItems": 2,
+                                                         "items": {"type": "string", "enum": TYPES}}),
+        "languages": {"type": "array", "items": _quoted(
+            language=_TEXT, quote=_TEXT,
+            level={"type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2", "native", "not stated"]},
+            required={"type": "boolean"})},
+        "conditions": {"type": "array", "items": _quoted(kind={"type": "string", "enum": KINDS}, quote=_TEXT)},
         "must_have": _SKILLS,
         "nice_to_have": _SKILLS,
-        "about": {"type": "string"},
     },
-    "required": ["areas", "seniority", "min_years", "degree", "students_welcome", "languages", "citizenship",
-                 "workplace", "place", "must_have", "nice_to_have", "about"],
+    "required": ["work", "languages", "conditions", "must_have", "nice_to_have"],
     "additionalProperties": False,
 }
 
-RULES = """You read a job ad and take its facts out. You don't see the candidate: a program compares the facts with
-the candidate later.
+RULES = """You read one job ad and copy its facts out of it. You don't see the candidate: a program compares the facts
+with the candidate later. Answer with a JSON object.
 
-Answer with a JSON object:
-- areas — the kind of work: one or two of {areas} (two when the job mixes
-  them, e.g. "Embedded / hardware" and "Backend"); "Other IT" if none of them fits, "Not IT" if it is not an
-  IT job;
-- seniority — the level the ad asks for: intern, junior, mid, senior, lead, or "not stated";
-- min_years — the minimum years of work experience the ad requires; 0 if it doesn't say;
-- degree — the minimum degree the ad requires: none, bachelor, master or phd; "none" if a degree is only
-  preferred or not mentioned;
-- students_welcome — true if the ad welcomes students or fresh graduates;
-- languages — the spoken languages the ad requires, each with its level (A1 to C2, native, or "not stated");
-- workplace — office, hybrid, remote, or "not stated";
-- citizenship — the citizenship the ad requires of the candidate: "Czech", "EU", another country ("US"), or
-  "none"; "none" also when the company only says it doesn't discriminate by citizenship, or asks for a work
-  permit;
-- place — the city of the office, or the countries or regions a remote job is open to; "" if not stated;
-- must_have — every skill, technology and field of knowledge the ad requires of the candidate, at most 8, the
-  core of the role first;
-- nice_to_have — the ones it only welcomes ("a plus", "an advantage", "nice to have", "preferred", "výhodou"),
-  at most 8;
-  write each as the ad names it, in a few words. Alternatives the ad offers ("Python or SQL", "at least one
-  language such as C# or Java") are one item: write them together with "or". Take them only from what the ad
-  requires of the candidate, never from its duties ("what you'll do", "responsibilities"):
-  not what the person will do or learn in the job, nor what the company does or uses,
-  nor an interest it hopes for ("interest in banking", "curiosity about AI").
-  Soft skills, years of experience, degrees and fields of study, and spoken languages are not skills here.
-- about — one sentence: what the person will do in this job.
-Write all texts in English, as plain text without Markdown.
-""".format(areas=", ".join(AREAS))
+work - what the person will do:
+- about: one sentence in English, what the person will do day to day;
+- quote: the ad's own sentence that says it, copied exactly;
+- types: one or two of these, the main one first:
+  {areas}: IT work of that kind;
+  "Other IT": IT work none of those fit, e.g. an IT analyst who writes specifications, an implementation specialist;
+  "Teaching": teaching or tutoring people, coding lessons included;
+  "Consulting / finance": advising client companies on finance, risk, accounting, audit or strategy, also when the
+  work uses data, statistics or models;
+  "Sales / marketing / customer service": selling, marketing, recruiting, or customer care that isn't technical support;
+  "Other non-IT": any other job outside IT.
+
+languages - every spoken language the ad names for the candidate:
+- language: its English name;
+- quote: the ad's words about it, copied exactly, e.g. "Výbornou znalost českého jazyka" or "English B2";
+- level: what those words mean: A1, A2, B1, B2, C1, C2, native, or "not stated" if they don't say;
+- required: false if the ad only welcomes it ("a plus", "výhodou", "nice to have").
+
+conditions - every other condition the ad sets on the candidate, each with its kind and the ad's words copied exactly
+in quote: experience (years or kind of previous work), seniority (intern, junior, medior, senior...), education
+(degree, field, study year), workplace (office, hybrid or remote, the city or country), pay (salary, unpaid),
+citizenship (or a work permit), hours (full-time, part-time, shifts).
+
+must_have - the skills and technologies the ad requires, at most 8, the core of the role first; nice_to_have - the
+ones it only welcomes, at most 8. Each: skill, in a few words as the ad names it, and quote, the ad's words copied
+exactly. Not duties, not what the company uses, not soft skills, languages, years or degrees.
+
+Every quote is copied exactly as the ad writes it, in the ad's language: a few words up to one sentence, never
+translated. Write everything else in English, as plain text.
+""".replace("{areas}", ", ".join(f'"{area}"' for area in AREAS))
 
 
 def render_rules(s: Settings) -> str:
@@ -179,25 +182,25 @@ def prepare(model: str) -> None:
             raise RuntimeError(f"model failed to load: {clean_output(result.stderr or result.stdout)}")
 
 
-def evaluate(job: Job, rules: str, facts: str = "") -> dict:
-    """The model's facts about one job, read without the CV (grounding.verdict decides). facts: what the program
-    found in the ad, at its end."""
-    vacancy = (
-        f"Title: {job.title}\nCompany: {job.company}\nLocation: {job.city}\nSource: {job.source}\n\n"
-        f"{job.description[:config.MAX_DESCRIPTION_CHARS]}"
-    )
-    if facts:
-        vacancy += f"\n\n{facts}"
+def ad_text(job: Job) -> str:
+    """The ad as the model reads it; the program checks the model's quotes against the same text."""
+    return (f"Title: {job.title}\nCompany: {job.company}\nLocation: {job.city}\nSource: {job.source}\n\n"
+            f"{job.description[:config.MAX_DESCRIPTION_CHARS]}")
+
+
+def evaluate(job: Job, rules: str) -> dict:
+    """The model's facts about one job with the ad's words for each, read without the CV (grounding.verdict
+    decides)."""
     response = requests.post(
         f"{config.LM_URL}/chat/completions",
         json={
             "model": config.MODEL_ID,
             "messages": [
                 {"role": "system", "content": rules},
-                {"role": "user", "content": vacancy},
+                {"role": "user", "content": ad_text(job)},
             ],
             "temperature": 0,
-            "max_tokens": 900,
+            "max_tokens": 2000,  # the quotes double the answer
             # No thinking: the model only copies facts out of the ad; Gemma 4 thinks by default, which took 30 s a
             # job and the whole token budget, leaving no answer (LM Studio ignores the flag for other models)
             "reasoning_effort": "none",

@@ -13,7 +13,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QSystemTrayIcon
 
-from helpers import model_answer, use_settings
+from helpers import AD_TEXT, model_answer, use_settings
 
 from job_finder import busy, config, db, grounding, llm, settings, settings_window, style, updates, worker
 from job_finder.__main__ import tell_running_instance
@@ -1265,7 +1265,9 @@ def test_a_new_cv_gives_new_verdicts_without_scoring_again(window, monkeypatch, 
     saving_settings(monkeypatch, settings.store_cv(replace(settings.load(), cv_path=str(other)), "Senior SQL analyst"))
     monkeypatch.setattr(window, "refresh", lambda manual=False: pytest.fail("the model read only the ads"))
     window.settings_button.click()
-    assert titles(window) == []  # Stretch now: this CV has none of the skills
+    # This CV has none of the skills: the job stays (skills don't decide the answer), its score falls
+    assert titles(window) == ["Junior Backend Developer"]
+    assert db.list_jobs(worker.read_cv(settings.load())[1], 1)[0]["evaluation"]["score"] == 7
 
 
 def test_a_big_scoring_waits_for_a_click(tray_window, monkeypatch):
@@ -1301,25 +1303,21 @@ def test_the_first_start_after_the_setup_scores_right_away(app, tmp_path, monkey
 
 
 def test_saving_the_profile_recounts_the_verdicts(window, monkeypatch):
-    s = use_settings(config.CV_PATH)
+    s = use_settings(config.CV_PATH)  # English B2 only
     key = worker.read_cv(s)[1]
-    job = Job(url="v", source="src-v", title="Junior Backend Developer", company="ACME", city="Prague",
-              published=date.today().isoformat(), description="Python. A Master's degree is required.")
-    db.save_jobs(job.source, [job])
-    facts = {**model_answer(10), "degree": "master"}
-    master = replace(s, education="master")
-    db.save_evaluation("v", grounding.verdict(facts, job, worker.read_cv(s)[0], master), key)
-    db.mark_all_seen()
+    verdict_row("v", model_answer(6))  # the ad asks for German B2: a Maybe
     window.load_rows()
     assert titles(window) == ["Junior Backend Developer"]
-    saving_settings(monkeypatch, replace(s, education="studying"))  # the truth: no degree yet
+    assert db.list_jobs(key, 1)[0]["evaluation"]["reason"] == "Requires German B2 · you: none — «German B2»"
+    saving_settings(monkeypatch, replace(s, languages={"English": "B2", "German": "B2"}))
+    monkeypatch.setattr(window, "refresh", lambda manual=False: pytest.fail("the profile doesn't need the model"))
     window.settings_button.click()
-    assert titles(window) == []  # Out of reach now, without the model
-    assert db.list_jobs(key, 1)[0]["evaluation"]["reason"] == "Requires a Master's degree"
+    evaluation = db.list_jobs(key, 1)[0]["evaluation"]
+    assert (evaluation["verdict"], evaluation["score"]) == ("Apply", 10)  # recounted, without the model
 
 
-def verdict_row(url, facts, title="Junior Backend Developer", description="Python"):
-    """A found job with the program's verdict (spec section 21), scored under the fixture's CV."""
+def verdict_row(url, facts, title="Junior Backend Developer", description=AD_TEXT):
+    """A found job with the program's verdict (spec section 27), scored under the fixture's CV."""
     s = settings.load() or use_settings(config.CV_PATH)
     job = Job(url=url, source=f"src-{url}", title=title, company="ACME", city="Prague",
               published=date.today().isoformat(), description=description)
@@ -1330,52 +1328,10 @@ def verdict_row(url, facts, title="Junior Backend Developer", description="Pytho
     return evaluation
 
 
-def test_card_shows_the_verdict_band_conditions_and_skills(window):
-    verdict_row("a", {**model_answer(8), "about": "Builds the backend of a booking site."})
-    window.load_rows()
-    window.table.selectRow(0)
-    assert not window.verdict_box.isHidden() and window.old_analysis.isHidden() and window.badge.isHidden()
-    assert window.v_title.text() == "STRONG FIT · 8/10"
-    assert window.v_reason.text() == "3 of 3 must-haves · 0 of 2 nice-to-haves · all conditions met"
-    assert [(mark.text(), name.text()) for mark, name, _ in window.v_conditions] == [
-        ("✓", "Degree"), ("✓", "Experience"), ("✓", "Level"), ("✓", "Language"), ("✓", "Citizenship"),
-        ("✓", "Location"), ("✓", "Area")]
-    assert window.v_conditions[2][2].text() == "Junior"
-    assert window.v_must_caption.text() == "MUST-HAVE · 3 of 3"
-    assert [chip.accessibleName() for chip in window.v_must_chips] == [
-        "✓ developer 0", "✓ developer 1", "✓ developer 2"]
-    assert window.v_nice_caption.text() == "NICE TO HAVE · 0 of 2"
-    assert [chip.accessibleName() for chip in window.v_nice_chips] == ["✕ missing 0", "✕ missing 1"]
-    assert window.v_about.text() == "Builds the backend of a booking site."
-
-
-def test_card_warns_about_a_required_citizenship(window):
-    verdict_row("c", {**model_answer(10), "citizenship": "Czech"}, description="Python. Státní občanství ČR.")
-    window.load_rows()
-    window.table.selectRow(0)
-    mark, _, detail = next(row for row in window.v_conditions if row[1].text() == "Citizenship")
-    assert (mark.text(), detail.text()) == ("⚠", "Czech citizenship required")
-    assert style.MATCH_COLORS["similar"] in mark.styleSheet()  # amber: a warning, not a rule-out
-    assert window.v_title.text() == "STRONG FIT · 10/10"
-    assert window.v_reason.text() == "3 of 3 must-haves · ⚠ Requires Czech citizenship"
-
-
-def test_card_says_why_a_job_is_out_of_reach(window):
-    use_settings(config.CV_PATH, min_score=1)  # show everything, also what is out of reach
-    verdict_row("m", {**model_answer(10), "degree": "master"}, description="An MSc in Mathematics is required.")
-    window.load_rows()
-    window.table.selectRow(0)
-    assert window.v_title.text() == "OUT OF REACH · 2/10"
-    assert window.v_reason.text() == "Requires a Master's degree"
-    mark, name, detail = window.v_conditions[0]
-    assert (mark.text(), name.text(), detail.text()) == (
-        "✕", "Degree", "Master's degree required · you: studying, no degree yet")
-
-
 def test_a_long_skill_is_shortened_on_its_chip(window):
     long = "Mathematics (applied mathematics, numerical analysis, optimization, probability)"
     use_settings(config.CV_PATH, min_score=1)
-    verdict_row("l", {**model_answer(10), "must_have": [{"skill": long, "match": "no"}]})
+    verdict_row("l", {**model_answer(10), "must_have": [{"skill": long, "quote": "Python"}]})
     window.load_rows()
     window.table.selectRow(0)
     chip = window.v_must_chips[0]

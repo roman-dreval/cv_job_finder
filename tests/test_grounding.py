@@ -15,11 +15,19 @@ CSHARP_AD = Job(url="u", source="junior.guru", title="Junior C# Developer", comp
                 published="2026-10-20", description="We build web apps in C# and .NET with SQL Server. Git is a plus.")
 
 
-def facts(**overrides):
-    """What the model takes out of an ad, without the CV (spec sections 21.2, 23)."""
-    base = {"areas": ["Backend"], "seniority": "junior", "min_years": 0, "degree": "none", "students_welcome": False,
-            "languages": [{"language": "English", "level": "B2"}], "workplace": "hybrid", "place": "Prague",
-            "must_have": ["Python", "SQL", "Git"], "nice_to_have": ["Docker"], "about": "Backend services in Python."}
+def req(*skills):
+    """Requirements as the model writes them, each quoting the ad with its own words."""
+    return [{"skill": skill, "quote": skill} for skill in skills]
+
+
+def answer(**overrides):
+    """What the model reads out of AD, every quote copied from it (spec section 27.1)."""
+    base = {"work": {"about": "Backend services in Python.", "quote": "Required: Python, SQL, Git.",
+                     "types": ["Backend"]},
+            "languages": [{"language": "English", "quote": "English B2", "level": "B2", "required": True}],
+            "conditions": [{"kind": "workplace", "quote": "Hybrid, Prague office"}],
+            "must_have": req("Python", "SQL", "Git"),
+            "nice_to_have": [{"skill": "Docker", "quote": "Docker is a plus"}]}
     return {**base, **overrides}
 
 
@@ -31,8 +39,8 @@ def marks(items):
     return [(item["skill"], item["match"]) for item in items]
 
 
-def condition(result, name):
-    return next(c for c in result["conditions"] if c["name"] == name)
+def asks(result):
+    return [(ask["kind"], ask["mark"]) for ask in result["asks"]]
 
 
 def with_text(text, job=AD):
@@ -45,17 +53,6 @@ def test_technologies_are_found_strictly():
     assert "C/C++" not in grounding.technologies("Junior C# Developer")  # C# is not C
     assert grounding.technologies("Our R&D team will go to market, grade C.") == set()
     assert grounding.technologies("2+ years of experience, fluent English, a degree") == set()  # not technologies
-
-
-def test_facts_tell_the_model_what_the_ad_names():
-    assert grounding.facts(CSHARP_AD) == ("Technologies a program found written in this ad (it doesn't know "
-                                          "whether they are required): C#/.NET, SQL, Git.")
-
-
-def test_facts_when_the_ad_names_no_known_technology():
-    vague = Job(url="v", source="Jobicy", title="Junior Developer", company="A", city="", published="",
-                description="Join our friendly team and grow with us.")
-    assert "no known technologies" in grounding.facts(vague)
 
 
 def test_czech_word_forms_count():
@@ -74,288 +71,216 @@ def test_spans_say_where_technologies_are_written():
     assert grounding.spans("Pracujeme s daty.") == []
 
 
-def test_a_strong_fit():
-    result = verdict(facts())
-    # must-haves 3 of 3 (80 % of the share), nice-to-haves 0 of 1 (20 %): 0.8
-    assert (result["verdict"], result["score"]) == ("Strong fit", 8)
-    assert result["reason"] == "3 of 3 must-haves · 0 of 1 nice-to-haves · all conditions met"
-    assert all(c["ok"] for c in result["conditions"])
-    assert [c["name"] for c in result["conditions"]] == ["Degree", "Experience", "Level", "Language", "Citizenship",
-                                                         "Location", "Area"]
-    assert (result["have"], result["missing"], result["risks"]) == (["Python", "SQL", "Git"], ["Docker"], [])
-    assert result["extraction"] == facts() and result["about"] == "Backend services in Python."
-
-
-def test_skills_set_the_band():
-    assert verdict(facts(), cv=CV + "\nDocker")["score"] == 10
-    assert verdict(facts(nice_to_have=["Django"]), with_text("Django"))["score"] == 9  # FastAPI is similar
-    half = verdict(facts(must_have=["Python", "Kubernetes"], nice_to_have=[]), with_text("Kubernetes"))
-    assert (half["verdict"], half["score"]) == ("Worth a try", 6)  # 2 of 4
-    few = facts(must_have=["Python", "Kubernetes", "Rust", "Go"], nice_to_have=[])
-    result = verdict(few, with_text("Kubernetes, Rust, Go"))
-    assert (result["verdict"], result["score"], result["reason"]) == ("Stretch", 4, "1 of 4 must-haves")
-
-
-def test_nice_to_haves_give_a_fifth():
-    many = ["Docker", "Kubernetes", "Kafka", "Redis", "AWS", "Terraform", "Airflow", "Spark"]
-    result = verdict(facts(nice_to_have=many), with_text(", ".join(many)))
-    assert (result["verdict"], result["score"]) == ("Strong fit", 8)  # all must-haves: 0.8 whatever is missing
-    one_short = verdict(facts(must_have=["Python", "SQL", "Git", "Kubernetes"], nice_to_have=[]),
-                        with_text("Kubernetes"))
-    assert (one_short["verdict"], one_short["score"]) == ("Strong fit", 8)  # 3 of 4, no nice-to-haves: 0.75
-
-
-def test_one_or_two_requirements_are_too_few_for_a_strong_fit():
-    result = verdict(facts(must_have=["Python", "SQL"], nice_to_have=[]))
-    assert (result["verdict"], result["score"]) == ("Worth a try", 7)
-    assert result["reason"] == "Only 2 requirements named: read the ad before applying"
-    assert verdict(facts(must_have=["Python"], nice_to_have=[]))["reason"] == \
-        "Only 1 requirement named: read the ad before applying"
-
-
-def test_the_program_matches_each_requirement_with_the_cv():
-    ad = with_text("Python, Java or Go. Python and Kafka. Django. Kubernetes.")
-    result = verdict(facts(must_have=["Python, Java or Go", "Python and Kafka", "Django", "Kubernetes"]), ad)
-    assert marks(result["must"]) == [("Python, Java or Go", "yes"),  # one of the alternatives is enough
-                                     ("Python and Kafka", "similar"),  # a part of it
-                                     ("Django", "similar"),  # FastAPI is in the same group
-                                     ("Kubernetes", "no")]
-    cpp = verdict(facts(must_have=["C# programming (similar to C++)", "Git"]), CSHARP_AD, cv=CPP_CV)
-    assert marks(cpp["must"]) == [("C# programming (similar to C++)", "no"), ("Git", "yes")]  # only what the ad names
-    old = verdict(facts(must_have=[{"skill": "Python", "match": "no"}]))  # an answer from before 1.5.0
-    assert marks(old["must"]) == [("Python", "yes")]
-
-
-def test_a_skill_outside_the_dictionary_is_looked_for_in_one_line_of_the_cv():
-    result = verdict(facts(must_have=["Data modeling", "data modeling and reporting concepts", "Experimentation",
-                                      "modeling of weather"]), replace(AD, title="Junior Developer"))
-    assert marks(result["must"]) == [("Data modeling", "yes"), ("data modeling and reporting concepts", "yes"),
-                                     ("Experimentation", "no"), ("modeling of weather", "no")]
-
-
-def test_what_is_not_a_requirement_to_check_is_left_out():
-    result = verdict(facts(must_have=["Python", "debugging and code review", "Debugging", "ability to explain results",
-                                      "Bachelor's degree in CS", "Fluent English", "analytical thinking",
-                                      "3+ years Python", "teamwork", "Vue.js",
-                                      "Economics, finance or another quantitative field"], nice_to_have=[]))
-    assert marks(result["must"]) == [("Python", "yes"), ("Vue.js", "no")]  # Vue.js stays: missing, not left out
-
-
 def test_databases_mean_sql():
     assert grounding.technologies("knowledge of relational databases") == {"SQL"}
     assert grounding.technologies("práce s databázemi") == {"SQL"}
 
 
-def test_no_concrete_requirements():
-    result = verdict(facts(must_have=[], nice_to_have=[]), replace(AD, title="Junior Developer"))
-    assert (result["verdict"], result["score"]) == ("Worth a try", 6)
-    assert result["reason"] == "The ad names few concrete requirements: read it before applying"
+# Skills: the program matches each requirement of the ad with the CV (spec sections 23, 27.3)
+
+def test_the_program_matches_each_requirement_with_the_cv():
+    ad = with_text("Python, Java or Go. Python and Kafka. Django. Kubernetes.")
+    result = verdict(answer(must_have=req("Python, Java or Go", "Python and Kafka", "Django", "Kubernetes")), ad)
+    assert marks(result["must"]) == [("Python, Java or Go", "yes"),  # one of the alternatives is enough
+                                     ("Python and Kafka", "similar"),  # a part of it
+                                     ("Django", "similar"),  # FastAPI is in the same group
+                                     ("Kubernetes", "no")]
+    cpp = verdict(answer(must_have=[{"skill": "C# programming (similar to C++)", "quote": "C#"},
+                                    {"skill": "Git", "quote": "Git"}]), CSHARP_AD, cv=CPP_CV)
+    assert marks(cpp["must"]) == [("C# programming (similar to C++)", "no"), ("Git", "yes")]  # only what the ad names
 
 
-def test_a_required_degree_rules_out():
-    master = facts(degree="master")
-    result = verdict(master, with_text("An MSc in Mathematics is required."))
-    assert (result["verdict"], result["score"], result["reason"]) == ("Out of reach", 2, "Requires a Master's degree")
-    assert condition(result, "Degree") == {"name": "Degree", "ok": False, "reason": "Requires a Master's degree",
-                                           "detail": "Master's degree required · you: studying, no degree yet"}
-    assert condition(verdict(master), "Degree")["ok"]  # the ad never says it: the model's guess
-    assert condition(verdict(master, with_text("Vyžadujeme Ing. titul.")), "Degree")["ok"] is False  # Czech master
-    bachelor = facts(degree="bachelor")
-    assert not condition(verdict(bachelor, with_text("VŠ vzdělání")), "Degree")["ok"]
-    welcome = facts(degree="bachelor", students_welcome=True)
-    assert condition(verdict(welcome, with_text("A university degree, students welcome")), "Degree")["ok"]
-    assert condition(verdict(master, with_text("MSc required"), s=replace(S, education="master")), "Degree")["ok"]
+def test_a_skill_outside_the_dictionary_is_looked_for_in_one_line_of_the_cv():
+    ad = replace(AD, title="Junior Developer",
+                 description="Data modeling and reporting concepts. Experimentation. Modeling of weather.")
+    result = verdict(answer(must_have=req("Data modeling", "data modeling and reporting concepts", "Experimentation",
+                                          "modeling of weather")), ad)
+    assert marks(result["must"]) == [("Data modeling", "yes"), ("data modeling and reporting concepts", "yes"),
+                                     ("Experimentation", "no"), ("modeling of weather", "no")]
 
 
-def test_years_of_experience():
-    three = facts(min_years=3)
-    result = verdict(three, with_text("3+ years of commercial experience"))
-    assert (result["verdict"], result["reason"]) == ("Out of reach", "Requires 3+ years of experience")
-    assert condition(result, "Experience")["detail"] == "3+ years · you: none"
-    assert condition(verdict(three), "Experience")["ok"]  # no years in the ad: the model's guess
-    assert condition(verdict(three, with_text("praxe 3 roky")), "Experience")["ok"] is False  # Czech
-    two_years = replace(S, experience="1-2")
-    assert condition(verdict(three, with_text("3+ years"), s=two_years), "Experience")["ok"]  # one year short is ok
-    assert condition(verdict(facts(min_years=1), with_text("1 year")), "Experience")["ok"]
+def test_what_is_not_a_requirement_to_check_is_left_out():
+    items = ["Python", "debugging and code review", "Debugging", "ability to explain results",
+             "Bachelor's degree in CS", "Fluent English", "analytical thinking", "3+ years Python", "teamwork",
+             "Vue.js", "Economics, finance or another quantitative field"]
+    result = verdict(answer(must_have=req(*items), nice_to_have=[]), with_text(". ".join(items)))
+    assert marks(result["must"]) == [("Python", "yes"), ("Vue.js", "no")]
 
 
-def test_the_level_of_the_role():
-    untitled = replace(AD, title="Python Developer")  # the title names no level: the model's word counts
-    assert not condition(verdict(facts(seniority="senior"), untitled), "Level")["ok"]
-    assert condition(verdict(facts(seniority="mid"), untitled), "Level")["ok"]  # one step up is worth a try
-    director = replace(AD, title="Engineering Director - Business Data")
-    result = verdict(facts(seniority="junior"), director)
-    assert (result["verdict"], result["reason"]) == ("Out of reach", "Lead role")
-    assert condition(result, "Level")["detail"] == "Lead · you: intern, junior"
-    senior = replace(AD, title="Senior Backend Developer (.NET)")
-    assert not condition(verdict(facts(), senior), "Level")["ok"]
-    welcome = replace(AD, title="Junior Developer (Mid/Senior welcome)")
-    assert condition(verdict(facts(seniority="senior"), welcome), "Level")["ok"]  # the title says junior
-    students = replace(AD, title="Product Integration Specialist (pro studenty VŠ)")
-    assert condition(verdict(facts(seniority="not stated"), students), "Level")["detail"] == "Not stated"
-
-
-def spoken(text, *names):
-    """The Language condition when the model says the ad needs these languages at a native level (it often
-    does) and the ad's text is this."""
-    extraction = facts(languages=[{"language": name, "level": "native"} for name in names])
-    return condition(verdict(extraction, replace(AD, description=text)), "Language")
-
-
-def test_the_level_of_a_language_is_read_from_the_ad():
-    result = verdict(facts(languages=[{"language": "Czech", "level": "native"}]),
-                     replace(AD, description="Czech C1 required.\nEnglish B2 is a plus."))
-    assert (result["verdict"], result["reason"]) == ("Out of reach", "Requires Czech C1")
-    assert condition(result, "Language")["detail"] == "Czech C1 · you: B1"
-    assert spoken("Fluent English (C1).", "English")["detail"] == "English C1"  # B2 is one level short: fine
-    assert spoken("Hledáme plynulou češtinu.", "Czech")["detail"] == "Czech B2"
-    assert spoken("Dobrou angličtinu a plynulou češtinu.", "English", "Czech")["detail"] == "English B1, Czech B2"
-    assert spoken("Základní angličtinu pro dokumentaci.", "English")["detail"] == "English A2"
-    assert spoken("Pracovní komunikace v angličtině.", "English")["detail"] == "English B1"
-    native = spoken("Native English speaker wanted.", "English")
-    assert (native["ok"], native["detail"]) == (False, "English native · you: B2")
-    assert spoken("German is required.", "German")["detail"] == "German · you: not listed"
-    assert spoken("English, Czech", "english")["detail"] == "English"  # no level word: the language itself
-
-
-def test_a_language_the_ad_doesnt_require_is_no_condition():
-    assert spoken("We are a friendly team.", "German")["detail"] == "Not asked"  # the model's guess
-    assert spoken("Němčina – není podmínkou, ale je vítanou výhodou.", "German")["detail"] == "Not asked"
-    assert spoken("Spolupracujete s kolegy v Německu.", "German")["detail"] == "Not asked"  # a country
-    assert spoken("Jazyk vylepšíte s rodilými mluvčími na lekcích angličtiny.", "English")["detail"] == "English"
-    assert spoken("Based in the Czech Republic.", "Czech")["detail"] == "Not asked"
-    assert condition(verdict(facts(languages=[])), "Language")["detail"] == "Not asked"
-
-
-def test_czech_and_slovak_count_for_each_other():
-    assert spoken("Domluvíš se česky nebo slovensky.", "Czech", "Slovak")["ok"]
-    assert spoken("Czech or Slovak – advanced level.", "Czech or Slovak")["detail"] == "Czech B2 or Slovak B2"
-
-
-def test_a_required_citizenship_is_a_warning():
-    bis = replace(AD, description="Required: Python, SQL, Git. Trestní bezúhonnost. Státní občanství ČR.")
-    result = verdict(facts(citizenship="Czech", nice_to_have=[]), bis)  # Docker isn't in this ad
-    # The score stays (the profile has no citizenship to compare with); the card warns
-    assert (result["verdict"], result["score"]) == ("Strong fit", 10)
-    assert result["reason"] == "3 of 3 must-haves · ⚠ Requires Czech citizenship"
-    assert condition(result, "Citizenship") == {"name": "Citizenship", "ok": True, "warn": True,
-                                                "detail": "Czech citizenship required",
-                                                "reason": "Requires Czech citizenship"}
-    assert result["risks"] == ["Requires Czech citizenship"]
-    eu = replace(AD, description="Python. EU citizenship is required.")
-    assert condition(verdict(facts(citizenship="EU"), eu), "Citizenship")["detail"] == "EU citizenship required"
-    us = replace(AD, description="The candidate must be a U.S. citizen with an active security clearance.")
-    assert condition(verdict(facts(citizenship="US"), us), "Citizenship")["reason"] == "Requires US citizenship"
-    brno = verdict(facts(citizenship="Czech", workplace="office", place="Brno"), bis)
-    assert brno["reason"] == "An office in Brno"  # out of reach anyway: the first rule-out says why
-
-
-def test_citizenship_only_counts_when_the_ad_asks_for_it():
-    boilerplate = replace(AD, description="We don't discriminate based on race, religion, national origin, "
-                                          "citizenship or age. Python and SQL.")
-    assert condition(verdict(facts(citizenship="US"), boilerplate), "Citizenship")["detail"] == "Not asked"
-    czech = replace(AD, description="Zaměstnáváme lidi bez ohledu na původ, náboženství nebo občanství.")
-    assert condition(verdict(facts(citizenship="Czech"), czech), "Citizenship")["detail"] == "Not asked"
-    assert condition(verdict(facts(citizenship="none")), "Citizenship")["detail"] == "Not asked"
-    assert not condition(verdict(facts()), "Citizenship")["warn"]  # an answer from before 1.6.0
-
-
-def test_the_place_of_work():
-    assert condition(verdict(facts(workplace="remote", place="Europe")), "Location")["ok"]
-    us = verdict(facts(workplace="remote", place="the US"))
-    assert (us["verdict"], us["reason"]) == ("Out of reach", "Remote only for the US")
-    assert not condition(verdict(facts(workplace="office", place="Brno")), "Location")["ok"]
-    assert condition(verdict(facts(workplace="office", place="Praha 7")), "Location")["ok"]
-    # The country next to the city doesn't make an office in another city fine
-    assert not condition(verdict(facts(workplace="hybrid", place="Kladno, Czech Republic")), "Location")["ok"]
-    assert condition(verdict(facts(workplace="office", place="Praha, Czech Republic")), "Location")["ok"]
-    assert condition(verdict(facts(workplace="office", place="Czech Republic")), "Location")["ok"]  # no city
-    office_wanted = replace(S, remote=False)
-    assert not condition(verdict(facts(workplace="remote", place=""), s=office_wanted), "Location")["ok"]
-    assert condition(verdict(facts(workplace="not stated", place="")), "Location")["detail"] == "Not stated"
-
-
-def test_another_area_is_kept_aside():
-    qa = verdict(facts(areas=["QA / testing"]))
-    assert (qa["verdict"], qa["score"], qa["reason"]) == ("Other area", 3, "QA / testing isn't one of your areas")
-    assert condition(verdict(facts(areas=["Other IT"])), "Area")["ok"]
-    assert verdict(facts(areas=["Not IT"]))["reason"] == "Not an IT job"
-    assert condition(verdict(facts(areas=["Full-stack"])), "Area")["ok"]  # Backend covers it
-    frontend = replace(S, areas=["Full-stack"])
-    assert condition(verdict(facts(areas=["Frontend"]), s=frontend), "Area")["ok"]
-    # A job between two areas fits if one of them is yours (Python integrations of 3D printers)
-    mixed = verdict(facts(areas=["Embedded / hardware", "Backend"]))
-    assert condition(mixed, "Area") == {"name": "Area", "ok": True, "detail": "Embedded / hardware, Backend",
-                                        "reason": ""}
-    assert condition(verdict({**facts(), "area": "Backend"} | {"areas": []}), "Area")["ok"]  # an older answer
-    both = verdict(facts(areas=["QA / testing"], degree="phd"), with_text("PhD required"))
-    assert (both["verdict"], both["score"]) == ("Out of reach", 2)  # a rule-out comes first
-    two = verdict(facts(degree="phd", seniority="senior"), replace(with_text("PhD required"), title="Developer"))
-    assert two["score"] == 1
-
-
-def test_another_main_language_is_a_stretch():
-    result = verdict(facts(must_have=["C#", "Git"], nice_to_have=[]), CSHARP_AD, cv=CPP_CV)
-    assert (result["verdict"], result["score"]) == ("Stretch", 4)
-    assert result["reason"] == "Main language C#/.NET isn't in your CV"
-
-
-def test_skills_are_checked_against_the_ad_and_the_cv():
-    result = verdict(facts(must_have=["Python", "Vue.js", "teamwork", "3+ years Python", "Django (has FastAPI)"],
-                           nice_to_have=[]), with_text("Django"))
-    # Vue.js isn't written in this ad, yet the model read it there: it stays, as missing (spec section 27.3)
-    assert marks(result["must"]) == [("Python", "yes"), ("Vue.js", "no"), ("Django (has FastAPI)", "similar")]
+def test_a_requirement_not_quoted_from_the_ad_is_left_out():
+    result = verdict(answer(must_have=req("Python", "Vue.js", "teamwork", "3+ years Python") + [
+        {"skill": "Django (has FastAPI)", "quote": "Django"}], nice_to_have=[]), with_text("Django"))
+    # Vue.js isn't in this ad: the quote check drops it, as the dictionary did before (spec section 27.2)
+    assert marks(result["must"]) == [("Python", "yes"), ("Django (has FastAPI)", "similar")]
 
 
 def test_technologies_in_the_title_are_must_haves():
     sarvify = replace(AD, title="Intern - HTML/CSS JS Python", description="Python, REST APIs, Git.")
-    result = verdict(facts(must_have=["Python", "Git"], nice_to_have=[]), sarvify)
-    assert [(s["skill"], s["match"]) for s in result["must"]] == [
+    result = verdict(answer(must_have=req("Python", "Git"), nice_to_have=[]), sarvify)
+    assert marks(result["must"]) == [
         ("Python", "yes"), ("Git", "yes"), ("JavaScript", "no"), ("HTML/CSS", "no")]  # the model left them out
-    assert result["verdict"] == "Worth a try"
-
-
-def test_languages_only_welcomed_still_are_the_jobs_languages():
-    fnz = replace(AD, title="Graduate Analyst Developer", description="Znalost C#, Java nebo C++.")
-    result = verdict(facts(must_have=[], nice_to_have=["C#", "Java", "C++"]), fnz)
-    assert (result["verdict"], result["score"]) == ("Stretch", 4)
-    assert result["reason"] == "None of the job's languages is in your CV: Java, C#/.NET, C/C++"
-
-
-def test_markdown_is_taken_out_of_the_about_line():
-    assert verdict(facts(about="Builds **Python** services with `FastAPI`."))["about"] == \
-        "Builds Python services with FastAPI."
-
-
-def test_the_ads_languages_count_even_when_the_model_lists_cv_skills():
-    emetlab = replace(AD, title="Junior Software Engineer",
-                      description="You write Python, C#, TypeScript or JavaScript. Networking and tests.")
-    # The model listed only some of the ad's skills
-    result = verdict(facts(must_have=["Git", "Networking (TCP/IP sockets)"], nice_to_have=[]), emetlab, cv=CPP_CV)
-    assert (result["verdict"], result["score"]) == ("Stretch", 4)
-    assert result["reason"] == "None of the job's languages is in your CV: Python, C#/.NET, JavaScript, TypeScript"
-    assert verdict(facts(), emetlab)["verdict"] != "Stretch"  # Python is in this CV
-
-
-def test_other_it_is_no_wildcard_next_to_another_area():
-    result = verdict(facts(areas=["Machine learning / AI", "Other IT"]))
-    assert (result["verdict"], result["reason"]) == ("Other area", "Machine learning / AI isn't one of your areas")
+    assert result["verdict"] == "Apply"
 
 
 def test_what_the_cv_is_still_learning_is_no_skill():
     cv = CV + "\nIn progress, NOT to be presented as done: pytest, Docker Compose"
-    result = verdict(facts(must_have=["Python", "pytest"]), with_text("pytest"), cv=cv)
+    result = verdict(answer(must_have=req("Python", "pytest")), with_text("pytest"), cv=cv)
     assert marks(result["must"])[1] == ("pytest", "no")
     assert "Testing" not in grounding.cv_technologies(cv)
 
 
 def test_the_school_name_is_no_knowledge():
     cv = CV + "\n### University of Finance and Administration, Prague"
-    assert marks(verdict(facts(must_have=["Python", "Finance knowledge"]), cv=cv)["must"])[1] == (
-        "Finance knowledge", "no")
+    result = verdict(answer(must_have=req("Python", "Finance knowledge")), with_text("Finance knowledge."), cv=cv)
+    assert marks(result["must"])[1] == ("Finance knowledge", "no")
 
 
 def test_a_requirement_of_a_czech_ad_stays_even_when_the_dictionary_cant_find_it():
     czech = replace(AD, description="Musí tě bavit statistika a datová analýza. Python.")
-    assert marks(verdict(facts(must_have=["Python", "Statistics"]), czech)["must"]) == [
-        ("Python", "yes"), ("Statistics", "no")]
+    result = verdict(answer(must_have=[{"skill": "Python", "quote": "Python"},
+                                       {"skill": "Statistics", "quote": "statistika"}]), czech)
+    assert marks(result["must"]) == [("Python", "yes"), ("Statistics", "no")]
+
+
+def test_markdown_is_taken_out_of_the_about_line():
+    work = {**answer()["work"], "about": "Builds **Python** services with `FastAPI`."}
+    assert verdict(answer(work=work))["about"] == "Builds Python services with FastAPI."
+
+
+# The verdict: the author's three answers (spec section 27.3)
+
+def test_your_kind_of_work_in_your_languages_is_apply():
+    r = verdict(answer())
+    assert (r["verdict"], r["score"], r["reason"]) == ("Apply", 9, "3 of 3 must-haves · 0 of 1 nice-to-haves")
+    assert asks(r) == [("language", "ok"), ("workplace", "info")]
+
+
+def test_the_score_follows_the_skills():
+    assert verdict(answer(), cv=CV + "\nDocker")["score"] == 10  # share 1.0
+    no_nice = answer(nice_to_have=[])
+    assert [verdict(no_nice, cv=cv)["score"] for cv in ("Python and SQL", "Python only", "Waiter")] == [9, 8, 7]
+    two = answer(must_have=req("Python", "SQL"), nice_to_have=[])
+    assert verdict(two)["score"] == 8  # fewer than three must-haves: at most 8
+
+
+def test_not_your_kind_of_work():
+    for types in (["Teaching"], ["Data / analytics", "Consulting / finance"], ["Mobile"]):
+        r = verdict(answer(work={**answer()["work"], "types": types}))
+        assert (r["verdict"], r["score"]) == ("Not for you", 2)
+    assert verdict(answer(work={**answer()["work"], "types": ["Teaching"]}))["reason"] == \
+        "Not your kind of work: Teaching — Backend services in Python."
+    assert verdict(answer(work={**answer()["work"], "types": ["Other IT"]}))["verdict"] == "Apply"
+
+
+def test_a_language_far_above_yours_is_a_maybe():
+    ad = with_text("Výbornou znalost českého jazyka.")
+    czech = [{"language": "Czech", "quote": "Výbornou znalost českého jazyka", "level": "native", "required": False}]
+    r = verdict(answer(languages=czech), ad)  # the model's level and "required" are not trusted
+    assert (r["verdict"], r["score"]) == ("Maybe", 6)
+    assert r["reason"] == "Requires Czech C1 · you: B1 — «Výbornou znalost českého jazyka»"
+    one_above = [{"language": "Czech", "quote": "Czech B2", "level": "B2", "required": True}]
+    assert [a["mark"] for a in verdict(answer(languages=one_above), with_text("Czech B2"))["asks"]][0] == "warn"
+    german = [{"language": "German", "quote": "German B2", "level": "B2", "required": True}]
+    assert verdict(answer(languages=german), with_text("German B2"))["reason"] == \
+        "Requires German B2 · you: none — «German B2»"
+    welcomed = [{"language": "German", "quote": "German is a plus", "level": "B1", "required": True}]
+    assert verdict(answer(languages=welcomed), with_text("German is a plus."))["verdict"] == "Apply"
+
+
+def test_czech_and_slovak_count_for_each_other():
+    slovak = [{"language": "Slovak", "quote": "Výborná znalosť slovenského jazyka", "level": "C1", "required": True}]
+    ad = with_text("Výborná znalosť slovenského jazyka.")
+    assert verdict(answer(languages=slovak), ad)["verdict"] == "Maybe"
+    assert verdict(answer(languages=slovak), ad, s=replace(S, languages={"Czech": "C1"}))["verdict"] == "Apply"
+
+
+def test_an_ad_in_czech_that_names_no_czech():
+    ad = with_text("Řešíme úkoly v týmu, věříme v rozvoj. " * 4)
+    r = verdict(answer(), ad)
+    assert r["reason"] == ("The ad is in Czech and names no level: such ads usually ask for excellent Czech · "
+                           "you: B1")
+    assert verdict(answer(), ad, s=replace(S, languages={"English": "B2", "Czech": "B2"}))["verdict"] == "Apply"
+
+
+def test_years_far_beyond_yours_is_a_maybe():
+    three = [{"kind": "experience", "quote": "At least 3 years of experience"}]
+    r = verdict(answer(conditions=three), with_text("At least 3 years of experience."))
+    assert r["reason"] == "Requires 3+ years · you: none — «At least 3 years of experience»"
+    two = [{"kind": "experience", "quote": "2 years of experience"}]
+    r = verdict(answer(conditions=two), with_text("2 years of experience."))
+    assert r["verdict"] == "Apply" and r["asks"][-1]["mark"] == "warn"
+
+
+def test_a_role_two_levels_above_is_a_maybe():
+    assert verdict(answer(), replace(AD, title="Senior Python Developer"))["reason"] == \
+        "Senior role · you: intern, junior"
+    medior = verdict(answer(), replace(AD, title="Medior Python Developer"))
+    assert medior["verdict"] == "Apply" and ("seniority", "warn") in asks(medior)
+
+
+def test_another_main_language_is_a_maybe():
+    r = verdict(answer(must_have=req("C#")), CSHARP_AD, cv=CPP_CV)
+    assert (r["verdict"], r["reason"]) == ("Maybe", "Main language C#/.NET isn't in your CV")
+    fnz = replace(AD, title="Graduate Analyst Developer", description="Znalost C#, Java nebo C++.")
+    r = verdict(answer(must_have=[], nice_to_have=req("C#", "Java", "C++")), fnz)
+    assert (r["verdict"], r["score"]) == ("Maybe", 5)  # only welcomed, still the job's languages
+    assert r["reason"] == "None of the job's languages is in your CV: Java, C#/.NET, C/C++"
+
+
+def test_the_ads_languages_count_even_when_the_model_lists_cv_skills():
+    emetlab = replace(AD, title="Junior Software Engineer",
+                      description="You write Python, C#, TypeScript or JavaScript. Networking and tests.")
+    # The model listed only some of the ad's skills
+    result = verdict(answer(must_have=[{"skill": "Networking (TCP/IP sockets)", "quote": "Networking"}],
+                            nice_to_have=[]), emetlab, cv=CPP_CV)
+    assert result["verdict"] == "Maybe"
+    assert result["reason"] == "None of the job's languages is in your CV: Python, C#/.NET, JavaScript, TypeScript"
+    assert verdict(answer(), emetlab)["verdict"] == "Apply"  # Python is in this CV
+
+
+def test_a_quote_the_ad_doesnt_have_counts_for_nothing():
+    plain = replace(AD, title="Junior Developer")  # no technology in the title to become a must-have
+    r = verdict(answer(languages=[{"language": "German", "quote": "German C1", "level": "C1", "required": True}],
+                       must_have=req("Kubernetes")), plain)
+    assert r["verdict"] == "Apply" and r["must"] == []
+    assert r["reason"] == "The ad names no concrete requirements: read it before applying"
+
+
+def test_other_conditions_are_warnings_with_quotes():
+    ad = with_text("Státní občanství ČR. Unpaid internship. Office in Bratislava. Bachelor's degree. Full-time.")
+    conditions = [{"kind": "citizenship", "quote": "Státní občanství ČR"},
+                  {"kind": "pay", "quote": "Unpaid internship"}, {"kind": "workplace", "quote": "Office in Bratislava"},
+                  {"kind": "education", "quote": "Bachelor's degree"}, {"kind": "hours", "quote": "Full-time"}]
+    r = verdict(answer(conditions=conditions), ad)
+    assert r["verdict"] == "Apply" and r["reason"].endswith(" · ⚠ Requires Czech citizenship")
+    assert asks(r)[1:] == [("citizenship", "warn"), ("pay", "warn"), ("workplace", "warn"), ("education", "warn"),
+                           ("hours", "info")]
+    assert r["asks"][1] == {"kind": "citizenship", "text": "", "quote": "Státní občanství ČR", "mark": "warn"}
+
+
+def test_a_citizenship_the_ad_only_doesnt_discriminate_by_is_no_warning():
+    line = "We don't discriminate based on national origin or citizenship"
+    r = verdict(answer(conditions=[{"kind": "citizenship", "quote": line}]), with_text(line + "."))
+    assert asks(r)[1:] == [("citizenship", "info")] and "⚠" not in r["reason"]
+    permit = "Applicants must be eligible to work in the Czech Republic"
+    r = verdict(answer(conditions=[{"kind": "citizenship", "quote": permit}]), with_text(permit + "."))
+    assert asks(r)[1:] == [("citizenship", "info")]  # a work permit is no citizenship
+
+
+def test_an_odd_answer_still_gets_a_verdict():
+    for odd in ({}, {"work": "x", "languages": "Czech", "conditions": None, "must_have": [None, 5]},
+                {"work": {"types": []}}, {"work": {"types": ["Nonsense"]}}):
+        assert verdict(odd)["verdict"] == "Apply"  # nothing it can check: Other IT, no doubts
+
+
+def test_profile_levels_in_any_spelling():
+    czech = [{"language": "Czech", "quote": "Výbornou znalost českého jazyka", "level": "C1", "required": True}]
+    ad = with_text("Výbornou znalost českého jazyka.")
+    assert verdict(answer(languages=czech), ad, s=replace(S, languages={"Czech": "c1 "}))["verdict"] == "Apply"
+    assert verdict(answer(languages=czech), ad, s=replace(S, languages={"Czech": "Native"}))["verdict"] == "Apply"
+
+
+def test_older_readers_get_their_fields():
+    r = verdict(answer())
+    assert (r["have"], r["missing"], r["summary"]) == (["Python", "SQL", "Git"], ["Docker"], r["about"])
+    assert r["extraction"] == answer()

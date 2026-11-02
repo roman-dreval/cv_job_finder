@@ -173,7 +173,7 @@ class Worker(QObject):
                 self.paused = True
                 break
             try:
-                answer = llm.evaluate(job, rules, grounding.facts(job))
+                answer = llm.evaluate(job, rules)
                 # The verdict follows the settings saved now, also when Settings were saved during the pass
                 evaluation = grounding.verdict(answer, job, cv_text, settings.load() or s)
             except llm.ModelLost:

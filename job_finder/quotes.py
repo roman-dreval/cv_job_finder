@@ -30,11 +30,11 @@ SIMILAR_ENOUGH = 0.85  # a typo or two in a copied sentence
 
 
 def norm(text: str) -> str:
-    """The text as words: lower case, one space, no bullets, plain quotes and dashes ("Â" is a broken no-break
-    space)."""
+    """The text as words: lower case, one space, no bullets or bold marks, plain quotes and dashes ("Â" is a broken
+    no-break space); "#" stays, it is part of "C#"."""
     text = str(text or "").replace("Â", " ").replace("\xa0", " ").replace("’", "'").replace("‘", "'")
     text = text.replace("“", '"').replace("”", '"').replace("„", '"').replace("–", "-").replace("—", "-")
-    text = re.sub(r"[•·*_#`]", " ", text)
+    text = re.sub(r"[•·*_`]", " ", text)
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
@@ -48,15 +48,19 @@ def _part_found(part: str, text: str) -> bool:
 
 
 def found(quote: str, text: str) -> bool:
-    """Whether the quote is the text's own words: exactly, or with a typo; "A … B" — each part."""
-    parts = [part for part in ELISION.split(norm(quote)) if len(part) >= 3]
+    """Whether the quote is the text's own words: exactly, or with a typo; "A … B" — each part. A quote of one or
+    two characters ("C#", "R") has to be a whole word of the text."""
     plain = norm(text)
+    whole = norm(quote)
+    if 0 < len(whole) < 3:
+        return bool(re.search(rf"(?<![\w#+]){re.escape(whole)}(?![\w#+])", plain))
+    parts = [part for part in ELISION.split(whole) if len(part) >= 3]
     return bool(parts) and all(_part_found(part, plain) for part in parts)
 
 
-def required(quote: str, text: str) -> bool:
-    """Whether the ad requires what the quote says: not when its sentence calls it an advantage. Only the quote's own
-    line counts (a bullet is a sentence), so the next bullet's "výhodou" is not this one's."""
+def sentence(quote: str, text: str) -> str:
+    """The sentence of the text the quote is from, within its own line (a bullet is a sentence); the quote itself
+    when the text doesn't have it word for word."""
     start = norm(ELISION.split(str(quote or ""))[0])[:40]
     for line in str(text or "").splitlines():
         line = norm(line)
@@ -64,8 +68,14 @@ def required(quote: str, text: str) -> bool:
         if at >= 0:
             left = max(line.rfind(mark, 0, at) for mark in ".;!?") + 1
             rights = [i for i in (line.find(mark, at + len(start)) for mark in ".;!?") if i != -1]
-            return not WELCOMED.search(line[left:min(rights) if rights else len(line)])
-    return not WELCOMED.search(str(quote or ""))
+            return line[left:min(rights) if rights else len(line)]
+    return norm(quote)
+
+
+def required(quote: str, text: str) -> bool:
+    """Whether the ad requires what the quote says: not when its sentence calls it an advantage. Only the quote's own
+    line counts, so the next bullet's "výhodou" is not this one's."""
+    return not WELCOMED.search(sentence(quote, text))
 
 
 def level(quote: str) -> str | None:

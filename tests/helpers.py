@@ -26,20 +26,22 @@ def write_pdf(path: Path, text: str) -> None:
     painter.end()
 
 
-def model_answer(score: int) -> dict:
-    """The model's facts about a job that the program turns into this score, for a profile like use_settings's
-    (Backend, junior, Praha, the CV "Python developer"): skills without technologies, so the ad's text doesn't
-    matter; the program finds "developer N" in the CV and not "missing N"."""
-    def skills(yes, no):
-        return [f"developer {i}" if i < yes else f"missing {i}" for i in range(yes + no)]
+AD_TEXT = "Python. German B2."  # a job description model_answer's quotes are taken from
 
-    facts = {"areas": ["Backend"], "seniority": "junior", "min_years": 0, "degree": "none", "students_welcome": False,
-             "languages": [], "workplace": "not stated", "place": "", "must_have": skills(3, 0), "nice_to_have": [],
-             "about": "A job."}
-    # The same score also when the title adds one more must-have the CV has ("Python dev": spec section 21.3)
-    shapes = {10: dict(), 9: dict(nice_to_have=skills(1, 1)), 8: dict(nice_to_have=skills(0, 2)),
-              7: dict(must_have=skills(3, 2)), 6: dict(must_have=skills(4, 4)), 5: dict(must_have=skills(2, 4)),
-              4: dict(must_have=skills(0, 4)), 3: dict(areas=["QA / testing"]),
-              2: dict(workplace="office", place="Brno"),
-              1: dict(workplace="office", place="Brno", seniority="lead")}
-    return {**facts, **shapes[score]}
+
+def model_answer(score: int) -> dict:
+    """The model's answer about a job that the program turns into this score (spec section 27.3), for a profile like
+    use_settings's (Backend, junior, English B2, the CV "Python developer"): skills without technologies, so only
+    the quote "Python" must be in the job's title or description; the program finds "developer N" in the CV and not
+    "missing N". A Maybe asks for German, quoting "German B2" (in AD_TEXT)."""
+    def skills(yes, no):
+        return [{"skill": f"developer {i}" if i < yes else f"missing {i}", "quote": "Python"} for i in range(yes + no)]
+
+    german = [{"language": "German", "quote": "German B2", "level": "B2", "required": True}]
+    answer = {"work": {"about": "A job.", "quote": "Python", "types": ["Backend"]}, "languages": [],
+              "conditions": [], "must_have": skills(3, 0), "nice_to_have": []}
+    # The same score also when the title adds one more must-have the CV has ("Python dev": spec section 23)
+    shapes = {10: dict(), 9: dict(must_have=skills(3, 1)), 8: dict(must_have=skills(1, 3)),
+              7: dict(must_have=skills(0, 6)), 6: dict(languages=german), 5: dict(must_have=skills(0, 4), languages=german),
+              2: dict(work={"about": "Teaches Python to children.", "quote": "Python", "types": ["Teaching"]})}
+    return {**answer, **shapes[score]}

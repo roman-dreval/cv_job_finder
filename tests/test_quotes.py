@@ -14,6 +14,12 @@ def test_a_quote_survives_typography():
     assert not quotes.found("Výborná znalost němčiny", AD) and not quotes.found("", AD)
 
 
+def test_a_short_quote_is_found_as_a_whole_word():
+    # "C#", "Go", "R": a requirement quoted by its name alone
+    assert quotes.found("C#", "We build apps in C# and .NET.") and quotes.found("R", "Říká ti něco R, Python?")
+    assert not quotes.found("C#", "We use C++ and C.") and not quotes.found("R", "Rust and React")
+
+
 def test_the_program_decides_what_is_required():
     assert quotes.required("Výbornou znalost českého jazyka", AD)
     assert quotes.required("Czech or Slovak language is required (at least level B2)", AD)  # "zvýhodněné": another line

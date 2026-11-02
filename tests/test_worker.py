@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
-from helpers import model_answer, use_settings
+from helpers import AD_TEXT, model_answer, use_settings
 
 from job_finder import config, db, llm, lmstudio, settings, sources, worker
 from job_finder.sources import Job
@@ -21,7 +21,7 @@ def setup(tmp_path, monkeypatch):
     db.init()
     use_settings(cv)
     jobs = [Job(url=f"u{i}", source="Jobicy", title=f"Python dev {i}", company="A", city="",
-                published=days_ago(4 - i), description="") for i in (1, 2, 3)]  # u3 is the newest
+                published=days_ago(4 - i), description=AD_TEXT) for i in (1, 2, 3)]  # u3 is the newest
     monkeypatch.setattr(sources, "fetch_all", lambda s: ({"Jobicy": jobs}, {}))
     monkeypatch.setattr(llm, "prepare", lambda model: None)
     monkeypatch.setattr(lmstudio, "everything_ready", lambda model: True)
@@ -50,7 +50,7 @@ def test_model_lost_stops_evaluation(setup, monkeypatch):
 
 
 def test_summary_counts_suitable_and_evaluated(setup, monkeypatch):
-    scores = {"u1": 7, "u2": 3, "u3": 6}
+    scores = {"u1": 7, "u2": 2, "u3": 6}
     monkeypatch.setattr(llm, "evaluate", lambda job, rules, facts="": model_answer(scores[job.url]))
 
     assert worker.Worker()._refresh() == "Done: 2 matches out of 3 evaluated"
@@ -83,7 +83,7 @@ def test_key_changes_with_the_model_and_rules_only(setup):
 
 
 def test_summary_uses_singular_for_one_match(setup, monkeypatch):
-    scores = {"u1": 7, "u2": 3, "u3": 2}
+    scores = {"u1": 7, "u2": 2, "u3": 2}
     monkeypatch.setattr(llm, "evaluate", lambda job, rules, facts="": model_answer(scores[job.url]))
 
     assert worker.Worker()._refresh() == "Done: 1 match out of 3 evaluated"
@@ -110,7 +110,7 @@ def test_remote_sources_not_fetched_are_saved_as_such(setup, monkeypatch):
 def test_old_jobs_are_not_scored(setup, monkeypatch):
     # Older than the widest freshness filter (30 days): the model's time is not spent on them
     jobs = [Job(url=url, source="Jobicy", title=f"Python dev {url}", company="A", city="", published=published,
-                description="") for url, published in [("old", days_ago(31)), ("month", days_ago(30)),
+                description=AD_TEXT) for url, published in [("old", days_ago(31)), ("month", days_ago(30)),
                                                        ("undated", "")]]
     monkeypatch.setattr(sources, "fetch_all", lambda s: ({"Jobicy": jobs}, {}))
     scored = []
@@ -202,8 +202,9 @@ def test_an_edited_cv_file_only_recounts(setup, monkeypatch):
     assert len(calls) == 3
     monkeypatch.setattr(llm, "evaluate", lambda *args: pytest.fail("a new CV doesn't need the model"))
     message = worker.Worker()._refresh()  # the next pass copies the CV and counts the verdicts again
-    assert settings.CV_CHANGED in message and message.startswith("Done: 0 matches out of 3 evaluated")
-    assert {row["score"] for row in db.list_jobs(worker.read_cv(settings.load())[1], 1)} == {4}
+    # None of the skills in this CV: the jobs stay (skills don't decide the answer), their score falls from 10
+    assert settings.CV_CHANGED in message and message.startswith("Done: 3 matches out of 3 evaluated")
+    assert {row["score"] for row in db.list_jobs(worker.read_cv(settings.load())[1], 1)} == {7}
 
 
 def test_the_scoring_never_overwrites_settings_saved_meanwhile(setup):
@@ -219,10 +220,10 @@ def test_recount_gives_new_verdicts_without_the_model(setup, monkeypatch):
     s = settings.load()
     key = worker.read_cv(s)[1]
     monkeypatch.setattr(llm, "evaluate", lambda *args: pytest.fail("Settings don't need the model"))
-    settings.save(replace(s, areas=["Frontend"]))  # Backend jobs are another area now
+    settings.save(replace(s, areas=["Frontend"]))  # Backend jobs are not his kind of work now
     assert worker.recount(settings.load()) == 3
-    assert db.list_jobs(key, 1) and {row["score"] for row in db.list_jobs(key, 1)} == {3}
-    assert {row["evaluation"]["verdict"] for row in db.list_jobs(key, 1)} == {"Other area"}
+    assert db.list_jobs(key, 1) and {row["score"] for row in db.list_jobs(key, 1)} == {2}
+    assert {row["evaluation"]["verdict"] for row in db.list_jobs(key, 1)} == {"Not for you"}
     settings.save(s)
     worker.recount(settings.load())
     assert {row["score"] for row in db.list_jobs(key, 1)} == {8}

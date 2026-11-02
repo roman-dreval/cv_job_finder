@@ -1,39 +1,39 @@
-"""Facts and verdicts (spec sections 20.3, 21, 23). The program finds the technologies an ad names (the skills
-dictionary, strict patterns) and hands them to the model with the ad; the model takes the facts out of the ad
-without seeing the CV; the program matches the requirements with the CV, compares the rest with the candidate's
-profile and decides: Strong fit, Worth a try, Stretch, Out of reach or Other area. The model doesn't judge: a small
-local model reads well and judges badly, and with the CV in front of it lists what the candidate has."""
+"""Verdicts (spec section 27, with 23 for the skills). The model reads an ad without seeing the CV and copies the
+ad's words for every fact; the program checks the quotes (job_finder.quotes), matches the requirements with the CV
+and gives the author's own three answers: Apply, Maybe or Not for you. The model doesn't judge: a small local model
+reads well and judges badly."""
 import functools
 import re
 
-from job_finder import insights, settings
-from job_finder.settings import EDUCATION, EXPERIENCE, LEVELS, Settings
+from job_finder import insights, llm, quotes, settings
+from job_finder.settings import EXPERIENCE, LEVELS, Settings
 from job_finder.sources import Job, juniorguru_place
 
 FAMILIES = [{"JavaScript", "TypeScript"}]  # in the main-language check one counts for the other
 LANGUAGES = set(settings.PROGRAMMING_LANGUAGES)
 
-STRONG, WORTH, STRETCH, OUT, OTHER = "Strong fit", "Worth a try", "Stretch", "Out of reach", "Other area"
+APPLY, MAYBE, NOT_FOR_YOU = "Apply", "Maybe", "Not for you"  # the author's own three answers (spec section 27.3)
 MATCH = {"yes": 1.0, "similar": 0.7, "no": 0.0}  # the share of a skill the candidate gets
 MUST_PART = 0.8  # the must-haves' part of the share; nice-to-haves give the rest, a bonus that never sinks a job
-FEW_MUST = 3  # fewer must-haves than this: too little to call a job a strong fit (spec section 23)
-DEGREES = ["none", "bachelor", "master", "phd"]  # the lowest first
-DEGREE_NAMES = {"bachelor": "Bachelor's degree", "master": "Master's degree", "phd": "PhD"}
+FEW_MUST = 3  # fewer must-haves than this: too little for the top of the scale (spec section 23)
 EDUCATION_RANK = {"none": 0, "studying": 0.5, "bachelor": 1, "master": 2, "phd": 3}
-# A degree counts only if the ad itself names one of its level: the model may add one the ad doesn't ask for
+# The degree a quote names, the highest first
 DEGREE_WORDS = {
     "phd": r"ph\.?\s?d|doctor\w*|doktor\w*",
     "master": r"master\w*|\bmsc\b|m\.sc|\bms\b|\bm\.s\.|magist\w*|\bing\.|inženýr\w*|postgraduate|graduate degree",
-    "bachelor": r"bachelor\w*|\bbsc\b|b\.sc|\bbs\b|bakal\w*|degree|universit\w*|college|vysokoškol\w*|\bvš\b",
+    "bachelor": r"bachelor\w*|\bbsc\b|b\.sc|\bbs\b|bakal\w*|degree|universit\w*|college|vysokoškol\w*|\bvš\b|"
+                r"vysok\w* škol\w*",
 }
+DEGREE_RANK = {"phd": 3, "master": 2, "bachelor": 1}
 EXPERIENCE_YEARS = {"none": 0, "under1": 0.5, "1-2": 2, "3-5": 5, "5plus": 10}
+FAR_YEARS = 2.5  # years asked beyond the profile's that make a job a Maybe (3+ for "Under 1 year")
 LEVEL_RANK = {level: rank for rank, level in enumerate(LEVELS)}  # intern 0 … lead 4
 # The level a title names, outside its parentheses ("Junior Developer (Mid/Senior welcome)" is junior)
 TITLE_LEVELS = [(r"intern\w*|trainee|praktikant\w*|stáž\w*|student\w*", 0), (r"junior|jr", 1),
                 (r"medior|mid-level|mid|regular", 2), (r"senior|sr", 3),
                 (r"lead|principal|staff|head of|director|architect|vice president|vp|chief", 4)]
-RANKS = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6, "NATIVE": 7}
-FINE_PLACES = r"europe\w*|\beu\b|\bcet\b|\bcest\b|czech\w*|česk\w*|worldwide|anywhere|global\w*|emea"
+REMOTE_WORDS = re.compile(r"remote\w*|home ?office|z domova|na dálku|work from home|wfh", re.IGNORECASE)
+UNPAID = re.compile(r"unpaid|neplacen\w*|bez nároku na mzdu|bez odměny", re.IGNORECASE)
 YEARS = re.compile(r"(\d+)\s*\+?\s*(?:[-–]\s*\d+\s*)?(?:years?|yrs|let\b|roky|roků|rok\b)", re.IGNORECASE)
 SOFT_SKILLS = re.compile(
     r"communicat\w*|teamwork|team player|collaborat\w*|leadership|mentoring|responsib\w*|self[- ]?organi[sz]\w*|"
@@ -53,20 +53,10 @@ LANGUAGE_WORDS = {
     "Italian": r"italian|italštin\w*|italsky",
 }
 TWINS = {"Czech": "Slovak", "Slovak": "Czech"}  # one understands the other: either counts for both
-# The level an ad's words next to a language mean (a CEFR code wins); "native" only right next to it
-LEVEL_WORDS = [("NATIVE", r"native|mother tongue|rodil\w*"),
-               ("B2", r"fluen\w*|excellent|advanced|proficien\w*|strong|professional|perfect\w*|plynul\w*|výborn\w*|"
-                      r"pokročil\w*|perfektn\w*|aktivn\w*"),
-               ("B1", r"intermediate|good|working|communicat\w*|technical|dobr\w*|komunikativn\w*|technick\w*|"
-                      r"pracovn\w*"),
-               ("A2", r"basic|elementary|základn\w*")]
-LEVEL_NEAR, NATIVE_NEAR = 40, 12  # characters
 CITIZENSHIP_WORDS = re.compile(r"občanstv\w*|státní(?:ho|m)? občan\w*|státní příslušnost\w*|citizen\w*",
                                re.IGNORECASE)
 NOT_A_REQUIREMENT = re.compile(r"regardless|without regard|bez ohledu|discriminat\w*|diskrimin\w*|"
                                r"equal (?:employment )?opportunit\w*|national origin|protected", re.IGNORECASE)
-WELCOMED = re.compile(r"výhod\w*|advantage\w*|a plus|nice[- ]to[- ]have|preferred|welcome\w*|vítan\w*|uvítáme|"
-                      r"bonus\w*|není podmínkou|not required|not essential|optional", re.IGNORECASE)
 # The conditions' own facts are no skills: a degree, studies, a spoken language
 OTHER_FACTS = re.compile(r"degree|universit\w*|bachelor|master|education|student|graduate|\bfields?\b|background|"
                          + "|".join(LANGUAGE_WORDS.values()), re.IGNORECASE)
@@ -151,16 +141,6 @@ def _ordered(names: set[str]) -> str:
     return ", ".join(name for name in insights.REQUIREMENTS if name in names) or "none"
 
 
-def facts(job: Job) -> str:
-    """What the program found in the ad, for the model: the technologies written in it (spec section 23)."""
-    named = technologies(f"{job.title}\n{job.description}")
-    if not named:
-        return ("Technologies a program found written in this ad: no known technologies. Do not add technologies "
-                "it does not name.")
-    return (f"Technologies a program found written in this ad (it doesn't know whether they are required): "
-            f"{_ordered(named)}.")
-
-
 def _with_families(names: set[str]) -> set[str]:
     return names.union(*(family for family in FAMILIES if family & names))
 
@@ -202,12 +182,12 @@ def match(skill: str, named: set[str], known: set[str], cv_text: str) -> str:
 
 
 def _skills(items, required: bool, named: set[str], known: set[str], cv_text: str) -> list[dict]:
-    """The model's requirements, each matched with the CV by the program; dropped: technologies the ad doesn't
-    name, years of experience, soft skills, a degree or a language (the conditions check them), debugging and
-    code review (every developer's work)."""
+    """The model's requirements (with their quotes checked), each matched with the CV by the program; dropped: years
+    of experience, soft skills, a degree or a language (the conditions check them), debugging and code review
+    (every developer's work)."""
     kept = []
     for item in items if isinstance(items, list) else []:
-        text = _clean(item.get("skill") if isinstance(item, dict) else item)  # before 1.5.0: {"skill", "match"}
+        text = _clean(item.get("skill") if isinstance(item, dict) else item)
         if not text:
             continue
         found = technologies(_core(text))
@@ -215,170 +195,15 @@ def _skills(items, required: bool, named: set[str], known: set[str], cv_text: st
             continue
         if YEARS.search(text) or (not found and (SOFT_SKILLS.search(text) or OTHER_FACTS.search(text))):
             continue  # a technology the dictionary can't find in a Czech ad stays: "statistika" is Statistics
-        kept.append({"skill": text, "required": required, "match": match(text, named, known, cv_text)})
+        kept.append({"skill": text, "required": required, "match": match(text, named, known, cv_text),
+                     "quote": _clean(item.get("quote")) if isinstance(item, dict) else ""})
     return kept
-
-
-def _condition(name: str, ok: bool, detail: str, reason: str = "") -> dict:
-    return {"name": name, "ok": ok, "detail": detail, "reason": reason}
-
-
-def _degree(extraction: dict, ad: str, s: Settings) -> dict:
-    need = extraction.get("degree") if extraction.get("degree") in DEGREES else "none"
-    while need != "none" and not re.search(DEGREE_WORDS[need], ad, re.IGNORECASE):
-        need = DEGREES[DEGREES.index(need) - 1]  # not in the ad: at most the level it does name
-    if need == "none":
-        return _condition("Degree", True, "Not asked")
-    name = DEGREE_NAMES[need]
-    welcome = bool(extraction.get("students_welcome"))
-    if EDUCATION_RANK.get(s.education, 0) >= DEGREES.index(need) or (
-            welcome and need == "bachelor" and s.education == "studying"):
-        return _condition("Degree", True, f"{name}, students welcome" if welcome else name)
-    return _condition("Degree", False, f"{name} required · you: {EDUCATION.get(s.education, '').lower()}",
-                      f"Requires a {name}")
-
-
-def _experience(extraction: dict, ad: str, s: Settings) -> dict:
-    try:
-        need = max(0, min(int(extraction.get("min_years") or 0), 30))
-    except (TypeError, ValueError):
-        need = 0
-    if need and not YEARS.search(ad):
-        need = 0  # no years written in the ad: the model's guess
-    if not need:
-        return _condition("Experience", True, "Not asked")
-    if need <= EXPERIENCE_YEARS.get(s.experience, 0) + 1:  # a year short is still worth a try
-        return _condition("Experience", True, f"{need}+ years")
-    return _condition("Experience", False, f"{need}+ years · you: {EXPERIENCE.get(s.experience, '').lower()}",
-                      f"Requires {need}+ years of experience")
 
 
 def _title_rank(title: str) -> int | None:
     plain = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title)
     ranks = [rank for pattern, rank in TITLE_LEVELS if re.search(rf"\b(?:{pattern})\b", plain, re.IGNORECASE)]
     return min(ranks) if ranks else None
-
-
-def _level(extraction: dict, job: Job, s: Settings) -> dict:
-    title = _title_rank(job.title)
-    rank = title if title is not None else LEVEL_RANK.get(extraction.get("seniority"))  # the title is the ad's word
-    if rank is None:
-        return _condition("Level", True, "Not stated")
-    levels = [level for level in LEVELS if level in s.levels] or ["junior"]
-    label = LEVELS[rank].capitalize()
-    if rank <= LEVEL_RANK[levels[-1]] + 1:  # one step up is worth a try
-        return _condition("Level", True, label)
-    return _condition("Level", False, f"{label} · you: {', '.join(levels)}", f"{label} role")
-
-
-def _sentence(ad: str, start: int, end: int) -> str:
-    """The sentence (or line) of the ad around text[start:end]."""
-    left = max(ad.rfind(mark, 0, start) for mark in ".;!?\n") + 1
-    rights = [i for i in (ad.find(mark, end) for mark in ".;!?\n") if i != -1]
-    return ad[left:min(rights) if rights else len(ad)]
-
-
-def _ad_level(name: str, ad: str) -> tuple[bool, str | None]:
-    """Whether the ad requires the language (writes it, not only as "an advantage") and the level the words next to
-    it mean: a CEFR code first, else the closest level word; None: no level word."""
-    mentions = [m for m in re.finditer(rf"\b(?:{LANGUAGE_WORDS[name]})", ad, re.IGNORECASE)
-                if not WELCOMED.search(_sentence(ad, m.start(), m.end()))]
-    codes, words = [], []
-    for m in mentions:
-        start = max(0, m.start() - LEVEL_NEAR)
-        window = ad[start:m.end() + LEVEL_NEAR]
-        for found in re.finditer(r"\b(?:[ABC][12])\b|" + "|".join(rf"\b(?:{w})" for _, w in LEVEL_WORDS), window,
-                                 re.IGNORECASE):
-            at = start + found.start()
-            distance = m.start() - (at + len(found.group(0))) if at < m.start() else at - m.end()
-            code = found.group(0).upper()
-            if code in RANKS:
-                codes.append((distance, code))
-                continue
-            level = next(level for level, w in LEVEL_WORDS if re.fullmatch(w, found.group(0), re.IGNORECASE))
-            if level != "NATIVE" or distance <= NATIVE_NEAR:  # "native English", not "with native speakers of…"
-                words.append((distance, level))
-    best = min(codes or words, default=None)
-    return bool(mentions), best[1] if best else None
-
-
-def _language(extraction: dict, ad: str, s: Settings) -> dict:
-    """The model says which languages the ad needs (spec section 23); the program keeps those the ad writes as
-    required and takes their level from the ad's words: the model puts "native" everywhere."""
-    texts, missing = [], []
-    for item in extraction.get("languages") or []:
-        said = str(item.get("language") or "") if isinstance(item, dict) else ""
-        options = [(name, level) for name in LANGUAGE_WORDS
-                   if re.search(rf"\b(?:{LANGUAGE_WORDS[name]})", said, re.IGNORECASE)
-                   for written, level in [_ad_level(name, ad)] if written]
-        if not options:
-            continue  # a language the ad doesn't write, or only as "an advantage": the model's guess
-        text = " or ".join(f"{name} {level.replace('NATIVE', 'native')}" if level else name
-                           for name, level in options)
-        texts.append(text)
-        haves = {name: next((have for known, have in s.languages.items()
-                             if known.lower() in (name.lower(), TWINS.get(name, "").lower())), None)
-                 for name, _ in options}
-        if not any(haves[name] is not None and (level is None or RANKS.get(haves[name].upper(), 0) >= RANKS[level] - 1)
-                   for name, level in options):  # one level short is worth a try
-            have = ", ".join(f"{name} {haves[name]}" if len(options) > 1 else haves[name]
-                             for name, _ in options if haves[name]) or "not listed"
-            missing.append((text, have))
-    if not texts:
-        return _condition("Language", True, "Not asked")
-    if not missing:
-        return _condition("Language", True, ", ".join(texts))
-    text, have = missing[0]
-    return _condition("Language", False, f"{text} · you: {have}", f"Requires {text}")
-
-
-def _citizenship(extraction: dict, ad: str) -> dict:
-    """The citizenship the ad requires (spec section 25): the model names it, the ad must write it, and not only in
-    "we don't discriminate by … citizenship". A warning, not a rule-out: the card says it, the score stays."""
-    said = re.sub(r"\s*citizen\w*", "", _clean(extraction.get("citizenship")), flags=re.IGNORECASE).strip()
-    written = any(not NOT_A_REQUIREMENT.search(_sentence(ad, m.start(), m.end()))
-                  for m in CITIZENSHIP_WORDS.finditer(ad))
-    if not said or said.lower() in ("none", "not stated", "no") or not written:
-        return {**_condition("Citizenship", True, "Not asked"), "warn": False}
-    label = ("Czech citizenship" if re.search(r"czech|česk|\bčr\b", said, re.IGNORECASE) else
-             "EU citizenship" if re.search(r"\beu\b|europ", said, re.IGNORECASE) else f"{said} citizenship")
-    return {**_condition("Citizenship", True, f"{label} required", f"Requires {label}"), "warn": True}
-
-
-def _location(extraction: dict, s: Settings) -> dict:
-    workplace = extraction.get("workplace")
-    place = _clean(extraction.get("place"))
-    own = any(re.search(re.escape(city), place, re.IGNORECASE) for city in {s.city, juniorguru_place(s.city)})
-    fine = own or not place or re.search(FINE_PLACES, place, re.IGNORECASE)
-    if workplace == "remote":
-        if not s.remote:
-            return _condition("Location", False, f"Remote · you want to work in {s.city}", "A remote-only job")
-        if not fine:
-            return _condition("Location", False, f"Remote, {place}", f"Remote only for {place}")
-        return _condition("Location", True, f"Remote, {place}" if place else "Remote")
-    if workplace in ("office", "hybrid"):
-        # "Kladno, Czech Republic": the country says nothing, the city does
-        city = re.sub(rf"(?:{FINE_PLACES})(?:\s+republi\w*)?", " ", place, flags=re.IGNORECASE).strip(" ,;-")
-        if not (own or not city):
-            return _condition("Location", False, f"{place}, {workplace}", f"An office in {place}")
-        return _condition("Location", True, f"{place}, {workplace}" if place else workplace.capitalize())
-    return _condition("Location", True, place or "Not stated")
-
-
-def _area(extraction: dict, s: Settings) -> dict:
-    """The job fits if one of its areas (one or two: a job between Embedded and Backend) is the candidate's."""
-    areas = [area for area in extraction.get("areas") or [extraction.get("area")] if area] or ["Other IT"]
-    if all(area == "Not IT" for area in areas):
-        return _condition("Area", False, "Not an IT job", "Not an IT job")
-    wanted = set(s.areas)
-    if "Full-stack" in wanted:
-        wanted |= {"Backend", "Frontend"}
-    if wanted & {"Backend", "Frontend"}:
-        wanted.add("Full-stack")
-    shown = ", ".join(areas)
-    if areas == ["Other IT"] or any(area in wanted for area in areas):  # "Other IT" next to an area is no wildcard
-        return _condition("Area", True, shown)
-    return _condition("Area", False, f"{shown} · not one of your areas", f"{areas[0]} isn't one of your areas")
 
 
 def _foreign_languages(job: Job, named: set[str], mine: set[str]) -> set[str]:
@@ -399,56 +224,179 @@ def _title_skills(must: list[dict], nice: list[dict], job: Job, known: set[str])
             for name in insights.REQUIREMENTS if name in missing]
 
 
-def verdict(extraction: dict, job: Job, cv_text: str, s: Settings) -> dict:
-    """The program's verdict on one job (spec sections 21.3, 23) from the model's facts, the ad, the CV and the
-    profile."""
-    ad = f"{job.title}\n{job.description}"
-    named = technologies(ad)
+def _items(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _row(kind: str, text: str, quote: str, mark: str) -> dict:
+    """One line of "what the ad asks" for the card: mark is ok, warn, doubt or info."""
+    return {"kind": kind, "text": text, "quote": quote, "mark": mark}
+
+
+def _quoted(items, text: str) -> list[dict]:
+    """The model's items whose quote is the ad's own words: one it made up counts for nothing (spec section 27.2)."""
+    return [item for item in _items(items) if isinstance(item, dict) and quotes.found(_clean(item.get("quote")), text)]
+
+
+def _profile_level(s: Settings, name: str) -> tuple[int, str]:
+    """The profile's level of a language, Czech and Slovak counting for each other: its rank and how the profile
+    writes it; (0, "") when the profile doesn't list it."""
+    levels = [(quotes.RANKS.get(str(level).strip().upper(), 0), str(level).strip())
+              for known, level in s.languages.items() if known.lower() in (name.lower(), TWINS.get(name, "").lower())]
+    return max(levels, default=(0, ""))
+
+
+def _languages(answer: dict, text: str, s: Settings, rows: list, doubts: list) -> set[str]:
+    """Rows for the languages the ad requires in its own words; one the profile doesn't have, or two levels above
+    its own, is a doubt. The level comes from the quote's words, and whether it is required from its sentence: the
+    model writes "native" where the ad says nothing, and marked "Výbornou znalost českého jazyka" as not required."""
+    asked = set()
+    for item in _quoted(answer.get("languages"), text):
+        quote = _clean(item.get("quote"))
+        said, written = quotes.language(str(item.get("language") or "")), quotes.language(quote)
+        if not written or not quotes.required(quote, text):
+            continue  # a language the quote doesn't name, or one the ad only welcomes
+        name = said if said and re.search(quotes.LANGUAGE_STEMS[said], quote, re.IGNORECASE) else written
+        asked.add(name)
+        level = quotes.level(quote)
+        need = quotes.RANKS[level] if level else 0
+        have, label = _profile_level(s, name)
+        shown = f"{name} {level.replace('NATIVE', 'native')}" if level else name
+        you = f" · you: {label or 'none'}"
+        if not have or need - have >= 2:
+            rows.append(_row("language", shown + you, quote, "doubt"))
+            doubts.append(f"Requires {shown}{you} — «{quote}»")
+        else:
+            rows.append(_row("language", shown + you if need > have else shown, quote,
+                             "warn" if need > have else "ok"))
+    if not asked & {"Czech", "Slovak"} and quotes.in_czech(text):
+        # jobs.cz shows "Čeština (Výborná)" for most such ads, and that field doesn't reach us (spec section 27.2)
+        have, label = _profile_level(s, "Czech")
+        you = f" · you: {label or 'none'}"
+        if have < quotes.RANKS["B2"]:
+            rows.append(_row("language", "Czech, level not stated" + you, "", "doubt"))
+            doubts.append("The ad is in Czech and names no level: such ads usually ask for excellent Czech" + you)
+        else:
+            rows.append(_row("language", "Czech, level not stated", "", "ok"))
+    return asked
+
+
+def _conditions(answer: dict, text: str, s: Settings, rows: list, doubts: list) -> tuple[list[int], list[str]]:
+    """Rows for the other conditions, each with the ad's words; years far beyond the profile's are a doubt, the rest
+    are warnings to check or plain facts. Returns the levels the conditions name and the citizenships required."""
+    seniority, citizenship = [], []
+    levels = [level for level in LEVELS if level in s.levels] or ["junior"]
+    top = LEVEL_RANK[levels[-1]]
+    for item in _quoted(answer.get("conditions"), text):
+        kind, quote = item.get("kind"), _clean(item.get("quote"))
+        if kind not in llm.KINDS:
+            continue
+        detail, mark = "", "info"
+        if kind == "experience":
+            years, mark = quotes.years(quote), "warn"
+            if years is not None:
+                detail = f"Requires {years}+ years · you: {EXPERIENCE.get(s.experience, 'none').lower()}"
+                if years >= EXPERIENCE_YEARS.get(s.experience, 0) + FAR_YEARS:
+                    mark = "doubt"
+                    doubts.append(f"{detail} — «{quote}»")
+        elif kind == "seniority":
+            rank = _title_rank(quote)
+            if rank is not None:
+                seniority.append(rank)
+                if rank > top:
+                    detail = f"{LEVELS[rank].capitalize()} role · you: {', '.join(levels)}"
+                    mark = "doubt" if rank - top >= 2 else "warn"
+        elif kind == "education":
+            need = next((DEGREE_RANK[degree] for degree, words in DEGREE_WORDS.items()
+                         if re.search(words, quote, re.IGNORECASE)), 0)
+            mark = "warn" if need > EDUCATION_RANK.get(s.education, 0) else "info"
+        elif kind == "workplace":
+            places = {place for place in (s.city, juniorguru_place(s.city)) if place}
+            near = any(re.search(re.escape(place), quote, re.IGNORECASE) for place in places)
+            mark = "info" if near or (s.remote and REMOTE_WORDS.search(quote)) else "warn"
+        elif kind == "pay":
+            mark = "warn" if UNPAID.search(quote) else "info"
+        elif kind == "citizenship":
+            # Not a work permit, and not "we don't discriminate by … citizenship" (spec section 25)
+            if CITIZENSHIP_WORDS.search(quote) and not NOT_A_REQUIREMENT.search(quotes.sentence(quote, text)):
+                mark = "warn"
+                citizenship.append(quote)
+        rows.append(_row(kind, detail, quote, mark))
+    return seniority, citizenship
+
+
+def _citizenship_label(quote: str) -> str:
+    if re.search(r"czech|česk|\bčr\b", quote, re.IGNORECASE):
+        return "Czech citizenship"
+    return "EU citizenship" if re.search(r"\beu\b|europ", quote, re.IGNORECASE) else "citizenship"
+
+
+def verdict(answer: dict, job: Job, cv_text: str, s: Settings) -> dict:
+    """The program's verdict on one job (spec section 27.3) from the model's answer, the ad, the CV and the profile:
+    Not for you (not the candidate's kind of work), Maybe (a doubt: a language, years or a level far above theirs,
+    or none of the job's programming languages), else Apply. Other conditions are warnings with the ad's words."""
+    extraction = answer
+    answer = answer if isinstance(answer, dict) else {}
+    text = llm.ad_text(job)  # the text the model read: its quotes must be in it
+    named = technologies(f"{job.title}\n{job.description}")
     known = cv_technologies(cv_text)
-    mine = _with_families(known & LANGUAGES)
-    must = _skills(extraction.get("must_have"), True, named, known, cv_text)
-    nice = _skills(extraction.get("nice_to_have"), False, named, known, cv_text)
+    work = answer.get("work") if isinstance(answer.get("work"), dict) else {}
+    about = _clean(work.get("about"))
+    types = [kind for kind in _items(work.get("types")) if kind in llm.TYPES] or ["Other IT"]
+    wanted = set(s.areas) | {"Other IT"}
+    if "Full-stack" in wanted:
+        wanted |= {"Backend", "Frontend"}
+    if wanted & {"Backend", "Frontend"}:
+        wanted.add("Full-stack")
+    other = next((kind for kind in types if kind in llm.NOT_IT), None)  # partly consulting is no IT job
+    if other is None and not any(kind in wanted for kind in types):
+        other = types[0]
+
+    must = _skills(_quoted(answer.get("must_have"), text), True, named, known, cv_text)
+    nice = _skills(_quoted(answer.get("nice_to_have"), text), False, named, known, cv_text)
     must += _title_skills(must, nice, job, known)
-    conditions = [_degree(extraction, ad, s), _experience(extraction, ad, s), _level(extraction, job, s),
-                  _language(extraction, ad, s), _citizenship(extraction, ad), _location(extraction, s),
-                  _area(extraction, s)]
-    failed = [c for c in conditions[:-1] if not c["ok"]]
     must_share = sum(MATCH[i["match"]] for i in must) / len(must) if must else 0.0
     nice_share = sum(MATCH[i["match"]] for i in nice) / len(nice) if nice else must_share
-    share = round(MUST_PART * must_share + (1 - MUST_PART) * nice_share, 6)  # 0.75 stays 0.75 at a band's edge
+    share = round(MUST_PART * must_share + (1 - MUST_PART) * nice_share, 6)  # 0.5 stays 0.5 at a band's edge
     count = f"{sum(i['match'] != 'no' for i in must)} of {len(must)} must-haves"
     if nice:
         count += f" · {sum(i['match'] != 'no' for i in nice)} of {len(nice)} nice-to-haves"
-    foreign = _foreign_languages(job, named, mine)
-    if failed:
-        name, score, reason = OUT, 2 if len(failed) == 1 else 1, failed[0]["reason"]
-    elif not conditions[-1]["ok"]:
-        name, score, reason = OTHER, 3, conditions[-1]["reason"]
-    elif foreign:
-        reason = (f"Main language {_ordered(foreign)} isn't in your CV" if len(foreign) == 1
-                  else f"None of the job's languages is in your CV: {_ordered(foreign)}")
-        name, score = STRETCH, 4
-    elif not must:
-        name, score, reason = WORTH, 6, "The ad names few concrete requirements: read it before applying"
-    elif share >= 0.75 and must_share >= 0.7 and len(must) < FEW_MUST:
-        requirements = "requirement" if len(must) == 1 else "requirements"
-        name, score, reason = WORTH, 7, f"Only {len(must)} {requirements} named: read the ad before applying"
-    elif share >= 0.75 and must_share >= 0.7:
-        name, score = STRONG, 10 if share >= 0.95 else 9 if share >= 0.85 else 8
-        reason = f"{count} · all conditions met"
-    elif share >= 0.5:
-        name, score, reason = WORTH, 7 if share >= 0.6 else 6, count
+
+    rows, doubts = [], []
+    _languages(answer, text, s, rows, doubts)
+    seniority, citizenship = _conditions(answer, text, s, rows, doubts)
+    levels = [level for level in LEVELS if level in s.levels] or ["junior"]
+    top = LEVEL_RANK[levels[-1]]
+    title_rank = _title_rank(job.title)  # the title is the ad's own word, a seniority condition the next best
+    rank = title_rank if title_rank is not None else (seniority[0] if seniority else None)
+    if rank is not None and rank > top:
+        label = f"{LEVELS[rank].capitalize()} role · you: {', '.join(levels)}"
+        if title_rank is not None:
+            rows.append(_row("seniority", label, "", "doubt" if rank - top >= 2 else "warn"))
+        if rank - top >= 2:
+            doubts.append(label)
+    foreign = _foreign_languages(job, named, _with_families(known & LANGUAGES))
+    if foreign:
+        doubts.append(f"Main language {_ordered(foreign)} isn't in your CV" if len(foreign) == 1
+                      else f"None of the job's languages is in your CV: {_ordered(foreign)}")
+
+    if other:
+        name, score = NOT_FOR_YOU, 2
+        reason = f"Not your kind of work: {other}" + (f" — {about}" if about else "")
+    elif doubts:
+        name, score, reason = MAYBE, 6 if share >= 0.5 else 5, doubts[0]
     else:
-        name, score, reason = STRETCH, 5 if share >= 0.3 else 4, count
-    warnings = [c["reason"] for c in conditions if c.get("warn")]
-    if warnings and name not in (OUT, OTHER):  # the job stays, but the verdict line says what to check first
-        reason = " · ".join([reason.removesuffix(" · all conditions met"), *(f"⚠ {w}" for w in warnings)])
-    about = _clean(extraction.get("about"))
+        name = APPLY
+        score = min(7 + int(3 * share + 0.5), 10 if len(must) >= FEW_MUST else 8)
+        reason = count if must else "The ad names no concrete requirements: read it before applying"
+    if citizenship and name != NOT_FOR_YOU:  # the verdict line says what to check first (spec section 25)
+        reason += f" · ⚠ Requires {_citizenship_label(citizenship[0])}"
     return {
-        "verdict": name, "score": score, "reason": reason, "conditions": conditions, "must": must, "nice": nice,
-        "about": about, "extraction": extraction,
+        "verdict": name, "score": score, "reason": reason, "asks": rows, "must": must, "nice": nice,
+        "types": types, "about": about, "extraction": extraction,
         # What the Insights tab and older parts of the app read
         "summary": about, "have": [i["skill"] for i in must + nice if i["match"] != "no"],
         "missing": [i["skill"] for i in must + nice if i["match"] == "no"],
-        "risks": [c["reason"] for c in conditions if not c["ok"] or c.get("warn")],
+        "risks": doubts + [f"{row['kind'].capitalize()}: «{row['quote']}»" for row in rows
+                           if row["mark"] == "warn" and row["quote"]],
     }
