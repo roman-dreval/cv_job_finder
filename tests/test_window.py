@@ -1356,3 +1356,46 @@ def test_older_scores_keep_their_card(window):
     window.table.selectRow(0)
     assert window.verdict_box.isHidden() and not window.old_analysis.isHidden() and not window.badge.isHidden()
     assert window.detail_lists["have"][0].text() == "YOU HAVE · 1"
+
+
+def test_card_shows_the_verdict_and_what_the_ad_asks(window):
+    facts = {**model_answer(10), "conditions": [{"kind": "citizenship", "quote": "Státní občanství ČR"}]}
+    verdict_row("c", facts, description=AD_TEXT + " Státní občanství ČR.")
+    window.load_rows()
+    window.table.selectRow(0)
+    assert window.v_title.text() == "APPLY · 10/10"
+    assert window.v_reason.text() == "3 of 3 must-haves · ⚠ Requires Czech citizenship"
+    assert window.v_conditions_caption.text() == "WHAT THE AD ASKS"
+    mark, name, detail = window.v_conditions[0]
+    assert (mark.text(), name.text(), detail.text()) == ("⚠", "Citizenship", "«Státní občanství ČR»")
+    assert style.MATCH_COLORS["similar"] in mark.styleSheet()  # amber: a warning to check
+
+
+def test_card_says_why_a_job_is_a_maybe(window):
+    verdict_row("g", model_answer(6))
+    window.load_rows()
+    window.table.selectRow(0)
+    assert (window.v_title.text(), window.v_reason.text()) == (
+        "MAYBE · 6/10", "Requires German B2 · you: none — «German B2»")
+    assert [(m.text(), n.text(), d.text()) for m, n, d in window.v_conditions] == [
+        ("✕", "Language", "German B2 · you: none — «German B2»")]
+    assert style.MATCH_COLORS["no"] in window.v_conditions[0][0].styleSheet()
+
+
+def test_older_verdicts_keep_their_conditions(window):
+    old = {"verdict": "Strong fit", "score": 8, "reason": "3 of 3 must-haves · all conditions met", "must": [],
+           "nice": [], "about": "A job.", "conditions": [
+               {"name": "Degree", "ok": True, "detail": "Not asked", "reason": ""},
+               {"name": "Experience", "ok": True, "detail": "Not asked", "reason": ""}]}  # as 1.6 saved it
+    s = use_settings(config.CV_PATH)
+    job = Job(url="o", source="src-o", title="Junior Backend Developer", company="ACME", city="Prague",
+              published=date.today().isoformat(), description=AD_TEXT)
+    db.save_jobs(job.source, [job])
+    db.save_evaluation("o", old, worker.read_cv(s)[1])
+    db.mark_all_seen()
+    window.load_rows()
+    window.table.selectRow(0)
+    assert window.v_title.text() == "STRONG FIT · 8/10"
+    assert window.v_conditions_caption.text() == "CONDITIONS"
+    assert [(m.text(), n.text(), d.text()) for m, n, d in window.v_conditions] == [
+        ("✓", "Degree", "Not asked"), ("✓", "Experience", "Not asked")]

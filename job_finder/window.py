@@ -25,6 +25,10 @@ APPLIED_COLUMNS = ["Applied", "Job", "Company", "Status", "Days waiting", "Score
 LISTS = [("have", "YOU HAVE", "✓"), ("missing", "MISSING", "✕"), ("risks", "RISKS", "!")]  # a score from the model
 # A counted score: the same three places show must-haves, nice-to-haves and blockers; marks by the match
 MATCH_MARKS = {"yes": ("✓", "have"), "similar": ("≈", "risks"), "no": ("✕", "missing")}
+# A line of "what the ad asks": its mark and the colour it takes from style.MATCH_COLORS (info: muted)
+ASK_MARKS = {"ok": ("✓", "yes"), "warn": ("⚠", "similar"), "doubt": ("✕", "no"), "info": ("·", "")}
+ASK_NAMES = {"language": "Language", "experience": "Experience", "seniority": "Level", "education": "Education",
+             "workplace": "Workplace", "pay": "Pay", "citizenship": "Citizenship", "hours": "Hours"}
 CHIP_CHARS = 40  # a longer skill (the model sometimes explains it) is shortened on its chip, whole in the tooltip
 COUNTED_HELP = ("How the score is counted: a must-have counts 2, a nice-to-have 1; you get the whole of it for ✓, "
                 "70 % for ≈ (a similar skill) and nothing for ✕. Score = 1 + 9 × the share you get. A blocker, "
@@ -347,7 +351,8 @@ class MainWindow(QMainWindow):
         band.addWidget(self.v_reason)
         box.addWidget(self.v_band)
         box.addSpacing(16)
-        box.addWidget(_caption("CONDITIONS"))
+        self.v_conditions_caption = _caption("WHAT THE AD ASKS")  # "CONDITIONS" on a verdict saved by 1.4–1.6
+        box.addWidget(self.v_conditions_caption)
         box.addSpacing(8)
         self.v_grid = QGridLayout()
         self.v_grid.setHorizontalSpacing(10)
@@ -385,16 +390,24 @@ class MainWindow(QMainWindow):
         while self.v_grid.count():
             self.v_grid.takeAt(0).widget().setParent(None)  # off the window now, not after deleteLater
         self.v_conditions = []
-        for row, condition in enumerate(evaluation.get("conditions", [])):
-            kind = "similar" if condition.get("warn") else "yes" if condition["ok"] else "no"  # amber: a warning
-            mark = QLabel({"similar": "⚠", "yes": "✓", "no": "✕"}[kind])
-            mark.setStyleSheet(f"color: {style.MATCH_COLORS[kind]}; font-weight: 700;")
+        if "asks" in evaluation:  # what the ad asks, with its own words (spec section 27.4)
+            self.v_conditions_caption.setText("WHAT THE AD ASKS")
+            lines = [(ASK_MARKS.get(ask["mark"], ASK_MARKS["info"]), ASK_NAMES.get(ask["kind"], ask["kind"].title()),
+                      " — ".join(part for part in (ask["text"], f"«{ask['quote']}»" if ask["quote"] else "") if part))
+                     for ask in evaluation["asks"]]
+        else:  # a verdict saved by 1.4–1.6: its conditions, as they were
+            self.v_conditions_caption.setText("CONDITIONS")
+            lines = [(ASK_MARKS["warn" if c.get("warn") else "ok" if c["ok"] else "doubt"], c["name"], c["detail"])
+                     for c in evaluation.get("conditions", [])]
+        for row, ((symbol, kind), title, text) in enumerate(lines):
+            mark = QLabel(symbol)
+            mark.setStyleSheet(f"color: {style.MATCH_COLORS.get(kind, style.COLORS['muted'])}; font-weight: 700;")
             name = _label()
-            name.setText(condition["name"])
+            name.setText(title)
             name.setStyleSheet("font-weight: 600;")
             name.setWordWrap(False)
             detail = _label("muted")
-            detail.setText(condition["detail"])
+            detail.setText(text)
             for column, widget in enumerate((mark, name, detail)):
                 self.v_grid.addWidget(widget, row, column, Qt.AlignTop)
             self.v_conditions.append((mark, name, detail))

@@ -24,7 +24,9 @@ GAP = 12  # one spacing: from the window edges and between blocks
 LIST_COLORS = {"have": "#4ade80", "missing": "#f87171", "risks": "#fbbf24"}
 
 # Verdict band colors: (background, text) — spec section 21.5
-VERDICT_COLORS = {"Strong fit": ("#14532d", "#4ade80"), "Worth a try": ("#0c4a6e", "#7dd3fc"),
+VERDICT_COLORS = {"Apply": ("#14532d", "#4ade80"), "Maybe": ("#3a2f12", "#fcd34d"),
+                  "Not for you": ("#2d3039", "#9ca3af"),  # spec section 27; the names below: verdicts of 1.4–1.6
+                  "Strong fit": ("#14532d", "#4ade80"), "Worth a try": ("#0c4a6e", "#7dd3fc"),
                   "Stretch": ("#3a2f12", "#fcd34d"), "Out of reach": ("#4c1d1d", "#fca5a5"),
                   "Other area": ("#2d3039", "#9ca3af")}
 MATCH_COLORS = {"yes": "#4ade80", "similar": "#fbbf24", "no": "#f87171"}
