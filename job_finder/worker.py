@@ -87,6 +87,9 @@ class Worker(QObject):
         self.manual = False  # started by the user (the button, Start search, Save in Settings): a big pass runs too
         self.waiting = 0  # ads of a big pass that waits for the user (the window offers "Read the ads")
         self.cancelled = False  # the settings were saved during the pass: it stops after the current job
+        # Asked for by the window after Save in Settings, each for the next pass only
+        self.recount_first = False  # the profile changed: every card is counted again before anything else
+        self.skip_fetch = False  # the search is the same: nothing new to download
 
     def start(self, manual: bool = False) -> None:
         self.manual, self.cancelled = manual, False
@@ -115,13 +118,23 @@ class Worker(QObject):
         s = settings.load()
         if s is None or settings.missing(s):
             return "Finish the setup in Settings first"
-        self.status.emit("Loading jobs…")
-        fetched, errors = sources.fetch_all(s)
-        for name, jobs in fetched.items():
-            # Remote turned off: the remote-only sites weren't asked, their jobs aren't "no longer listed"
-            db.save_jobs(name, jobs, fetched=s.remote or name not in sources.REMOTE_ONLY)
-        log.info("Loaded: %s", {name: len(jobs) for name, jobs in fetched.items()})
-        notes = [f"{name}: error ({error})" for name, error in errors.items()]
+        recount_first, skip_fetch = self.recount_first, self.skip_fetch
+        self.recount_first = self.skip_fetch = False
+        if recount_first:
+            # Counting every card again takes seconds: here, not in the window, and first, so the list follows the
+            # new settings before the download
+            self.status.emit("Applying the new settings…")
+            recount(s)
+            self.listed.emit([])  # the window re-reads the list
+        notes = []
+        if not skip_fetch:
+            self.status.emit("Loading jobs…")
+            fetched, errors = sources.fetch_all(s)
+            for name, jobs in fetched.items():
+                # Remote turned off: the remote-only sites weren't asked, their jobs aren't "no longer listed"
+                db.save_jobs(name, jobs, fetched=s.remote or name not in sources.REMOTE_ONLY)
+            log.info("Loaded: %s", {name: len(jobs) for name, jobs in fetched.items()})
+            notes = [f"{name}: error ({error})" for name, error in errors.items()]
 
         try:
             s, cv_note = settings.sync_cv(s)  # an edited CV file is copied again; a gone one leaves the copy

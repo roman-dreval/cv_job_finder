@@ -89,7 +89,13 @@ _CZECH_FORMS = [(re.compile(r"(?<![\w#+.])jav(?:ě|ou|u|y)(?![\w#+])", re.IGNORE
                 (re.compile(r"(?<![\w#+.])céč(?:ko|ka|ku|kem)(?![\w#+])", re.IGNORECASE), "C++")]
 
 
+_CZECH_LETTERS = re.compile(r"[ěščřžýáíéůúťďňľĺôä]", re.IGNORECASE)
+LONG_TEXT = 400  # a text this long without one Czech or Slovak letter is not Czech: its words have no such endings
+
+
 def _base_forms(text: str) -> str:
+    if len(text) > LONG_TEXT and not _CZECH_LETTERS.search(text):
+        return text  # looking for the endings is the slow part, and most ads are English
     text = _CZECH_ENDINGS.sub(r"\1", text)
     for pattern, name in _CZECH_FORMS:
         text = pattern.sub(name, text)
@@ -106,10 +112,19 @@ def tags(job: Job, skill_list: list[str]) -> list[str]:
     """The user's skills an ad mentions (spec section 28.2), in their order: a dictionary skill by its spellings and
     Czech forms ("k8s", "v Pythonu"), any other as a whole word. Only these skills are looked for: the whole
     dictionary over every ad is slow."""
-    text = _base_forms(f"{job.title}\n{job.description}")
+    return _tags(_base_forms(f"{job.title}\n{job.description}"), skill_list)
+
+
+def _tags(base: str, skill_list: list[str]) -> list[str]:
+    """The skills written in a text whose Czech forms are already turned into names."""
     return [skill for skill in skill_list
             if (settings.skill_pattern(skill) if skill in insights.REQUIREMENTS
-                else re.compile(rf"(?<!\w){re.escape(skill)}(?!\w)", re.IGNORECASE)).search(text)]
+                else re.compile(rf"(?<!\w){re.escape(skill)}(?!\w)", re.IGNORECASE)).search(base)]
+
+
+def _languages_in(base: str) -> set[str]:
+    """The programming languages written in such a text: not the whole dictionary, which is slow over every ad."""
+    return {name for name in LANGUAGES if settings.skill_pattern(name).search(base)}
 
 
 def spans(text: str) -> list[tuple[int, int, str]]:
@@ -214,7 +229,7 @@ def _foreign_languages(job: Job, named: set[str], mine: set[str]) -> set[str]:
     file "C#, Java or C++" under nice-to-haves."""
     if not mine:
         return set()
-    languages = (technologies(job.title) & LANGUAGES) or (named & LANGUAGES)
+    languages = _languages_in(_base_forms(job.title)) or (named & LANGUAGES)
     return set() if not languages or languages & mine else languages
 
 
@@ -402,8 +417,8 @@ def verdict(answer: dict | None, job: Job, cv_text: str, s: Settings) -> dict:
     read = isinstance(answer, dict)
     facts = answer if read else {}
     group = levels.group(job, s)
-    found = set(tags(job, s.skills))
     base = _base_forms(f"{job.title}\n{job.description}")
+    found = set(_tags(base, s.skills))
     rows, marks = [_level_row(job, group, s)], []
     must, nice, types, about, quoted_tags = [], [], [], "", {}
     if read:
@@ -419,13 +434,14 @@ def verdict(answer: dict | None, job: Job, cv_text: str, s: Settings) -> dict:
             for name in technologies(_core(item["skill"])) & (set(s.skills) - found):
                 quoted_tags.setdefault(name, item["quote"])
         must += _title_skills(must, nice, job, known)
-    else:  # only the programming languages: the whole dictionary over every ad is slow
-        named = {name for name in LANGUAGES if settings.skill_pattern(name).search(base)}
+    else:
+        named = _languages_in(base)
     foreign = _foreign_languages(job, named, _with_families((set(s.skills) | cv_technologies(cv_text)) & LANGUAGES))
     if foreign:
         rows.append(_row("stack", f"Main language {_ordered(foreign)} isn't among your skills" if len(foreign) == 1
                          else f"None of the job's languages is among your skills: {_ordered(foreign)}", "", "warn"))
         marks.append(f"Stack: {_ordered(foreign)}")
+    marks = list(dict.fromkeys(marks))  # the model may name a language twice: one mark
     listed = [skill for skill in s.skills if skill in found or skill in quoted_tags]
     return {
         "verdict": levels.NAMES[group], "group": group, "rank": levels.RANK[group], "score": len(listed),

@@ -410,3 +410,16 @@ def test_tags_look_only_for_the_users_skills(monkeypatch):
     monkeypatch.setattr(grounding.settings, "detect_skills", lambda text: pytest.fail("the whole dictionary was run"))
     assert grounding.tags(ad("Backend", "We use k8s and Python"), ["Kubernetes"]) == ["Kubernetes"]
     assert grounding.tags(ad("Backend", "Java only"), ["Python", "1C"]) == []
+
+
+def test_a_fact_the_model_names_twice_is_one_mark():
+    german = {"language": "German", "quote": "German B2", "level": "B2", "required": True}
+    r = verdict(answer(languages=[german, german]), with_text("German B2."))
+    assert r["marks"] == ["German B2"]
+
+
+def test_a_long_english_ad_is_not_searched_for_czech_endings(monkeypatch):
+    # Looking for the endings is the slow part of sorting, and most ads are English
+    long = "We build services in Python and Go. " * 30
+    monkeypatch.setattr(grounding, "_CZECH_ENDINGS", None)  # touching it would fail
+    assert grounding.tags(ad("Backend", long), ["Python", "Kotlin"]) == ["Python"]

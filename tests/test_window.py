@@ -193,9 +193,15 @@ def test_settings_button_reloads_and_refreshes_on_city_change(window, monkeypatc
     monkeypatch.setattr(settings_window, "SettingsDialog", FakeDialog)
     window.settings_button.click()
     assert window.settings.min_tags == 2 and refreshed == []  # a threshold: only the list is re-read
+    assert (window.worker.recount_first, window.worker.skip_fetch) == (False, False)
     new = replace(new, city="Brno")
     window.settings_button.click()
     assert window.settings.city == "Brno" and refreshed == [True]  # where to search changed: a new search
+    assert (window.worker.recount_first, window.worker.skip_fetch) == (True, False)  # and the cards counted first
+    new = replace(new, education="master")
+    window.settings_button.click()
+    assert refreshed == [True, True]  # the profile: the cards are counted again in the background
+    assert (window.worker.recount_first, window.worker.skip_fetch) == (True, True)  # with nothing to download
 
 
 def test_settings_open_while_scoring(window):
@@ -1230,6 +1236,23 @@ def test_empty_applications_explain_themselves(window):
     window.found_tab.click()
 
 
+def background_pass(window, monkeypatch):
+    """The pass the window starts runs at once, here, as the background thread would run it. The profile needs
+    neither the download nor the model. Returns the list of the passes' "manual" flags."""
+    from job_finder import sources
+    monkeypatch.setattr(sources, "fetch_all", lambda s: pytest.fail("the same search: nothing to download"))
+    monkeypatch.setattr(llm, "evaluate", lambda *args: pytest.fail("the profile doesn't need the model"))
+    passes = []
+
+    def run(self, manual=False):
+        passes.append(manual)
+        self.status.emit(self._refresh())
+        self.finished.emit()
+
+    monkeypatch.setattr(worker.Worker, "start", run)
+    return passes
+
+
 def saving_settings(monkeypatch, new):
     """The Settings window replaced by one whose Save writes new."""
     class FakeDialog:
@@ -1267,7 +1290,7 @@ def test_a_new_cv_gives_new_verdicts_without_scoring_again(window, monkeypatch, 
     other = tmp_path / "other.md"
     other.write_text("Senior SQL analyst", encoding="utf-8")
     saving_settings(monkeypatch, settings.store_cv(replace(settings.load(), cv_path=str(other)), "Senior SQL analyst"))
-    monkeypatch.setattr(window, "refresh", lambda manual=False: pytest.fail("the model read only the ads"))
+    background_pass(window, monkeypatch)
     window.settings_button.click()
     # This CV has no Python: the job stays in its place (the tags come from Settings), the requirement isn't met
     assert titles(window) == ["Junior Backend Developer"]
@@ -1315,8 +1338,10 @@ def test_saving_the_profile_recounts_the_verdicts(window, monkeypatch):
     assert titles(window) == ["Junior Backend Developer"]
     assert db.list_jobs(key, 1)[0]["evaluation"]["marks"] == ["German B2"]
     saving_settings(monkeypatch, replace(s, languages={"English": "B2", "German": "B2"}))
-    monkeypatch.setattr(window, "refresh", lambda manual=False: pytest.fail("the profile doesn't need the model"))
+    passes = background_pass(window, monkeypatch)
     window.settings_button.click()
+    assert passes == [False]  # no big reading is forced: only the cards are counted again
+    assert window.status_label.text() == "Done: 1 job in your list, the AI has read 1"
     evaluation = db.list_jobs(key, 1)[0]["evaluation"]
     assert (evaluation["marks"], evaluation["read"]) == ([], True)  # counted again, without the model
 

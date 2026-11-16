@@ -277,6 +277,24 @@ def test_recount_gives_new_cards_without_the_model(setup, monkeypatch):
     assert listed()["read"]["marks"] == ["German B2"] and listed()["read"]["verdict"] == "Your level"
 
 
+def test_a_pass_after_new_settings_counts_the_cards_first(setup, monkeypatch):
+    monkeypatch.setattr(llm, "evaluate", lambda job, rules: model_answer(german=True))
+    w = worker.Worker()
+    w._refresh()
+    assert {tuple(e["marks"]) for e in listed().values()} == {("German B2",)}
+    settings.save(replace(settings.load(), languages={"English": "B2", "German": "B2"}))  # Save in Settings
+    monkeypatch.setattr(sources, "fetch_all", lambda s: pytest.fail("the same search: nothing to download"))
+    monkeypatch.setattr(llm, "evaluate", lambda *args: pytest.fail("the profile doesn't need the model"))
+    statuses, reloads = [], []
+    w.status.connect(statuses.append)
+    w.listed.connect(reloads.append)
+    w.recount_first = w.skip_fetch = True  # what the window asks for
+    assert w._refresh() == "Done: 3 jobs in your list, the AI has read 3"
+    assert statuses[0] == "Applying the new settings…" and reloads == [[]]  # the window re-reads the list
+    assert {tuple(e["marks"]) for e in listed().values()} == {()}
+    assert (w.recount_first, w.skip_fetch) == (False, False)  # for one pass only
+
+
 def test_recount_leaves_older_scores_alone(setup):
     s = settings.load()
     key = worker.read_cv(s)[1]

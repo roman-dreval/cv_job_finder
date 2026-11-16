@@ -18,7 +18,7 @@ from job_finder import (busy, config, db, description, freshness, grounding, ins
                         sources, style, updates)
 from job_finder.flow_layout import FlowLayout
 from job_finder.settings import Settings
-from job_finder.worker import Worker, list_keys, read_cv, recount
+from job_finder.worker import Worker, list_keys, read_cv
 
 COLUMNS = ["Tags", "Job", "Company", "Location", "Posted"]  # Tags: how many of the user's skills the ad mentions
 APPLIED_COLUMNS = ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
@@ -46,11 +46,18 @@ TRAY_HINT = (f"Job Finder keeps running in the tray and looks for new jobs every
 
 
 SEARCH_FIELDS = ("city", "remote", "levels", "main_skill", "skills")  # what is downloaded and filtered
+# What a job's card is counted from, besides the ad: a change of any means counting every card again
+CARD_FIELDS = ("skills", "levels", "languages", "education", "experience", "areas", "city", "remote", "cv_path",
+               "cv_stamp")
+
+
+def _changed(old: Settings, new: Settings, names: tuple[str, ...]) -> bool:
+    return any(getattr(old, name) != getattr(new, name) for name in names)
 
 
 def _search_changed(old: Settings, new: Settings) -> bool:
-    """Another search (city, remote, levels, skills): a new pass is needed, not only new verdicts."""
-    return any(getattr(old, name) != getattr(new, name) for name in SEARCH_FIELDS)
+    """Another search (city, remote, levels, skills): a new pass is needed, not only new cards."""
+    return _changed(old, new, SEARCH_FIELDS)
 
 
 def _label(name: str = "") -> QLabel:
@@ -1243,18 +1250,23 @@ class MainWindow(QMainWindow):
         if not accepted:
             return
         new = settings.load()
-        if old is not None and new is not None:
-            recount(new)  # the profile, the place or the CV changed: new verdicts in an instant, without the model
         self.load_rows()
         if self.cv_window is not None and self.cv_window.isVisible():
             self.cv_window.reload()  # the CV file may have changed; a closed window is read when it opens
-        if old is None or _search_changed(old, self.settings):
-            if self.refreshing:  # the running pass read the old settings: it stops and starts over
-                self.worker.cancel()
-                self.refresh_again = True
-                self.status_label.setText("Settings changed: starting again with them…")
-            else:
-                self.refresh(manual=True)
+        searching = old is None or new is None or _search_changed(old, new)
+        counting = old is not None and new is not None and _changed(old, new, CARD_FIELDS)
+        if not searching and not counting:
+            return  # a threshold or a button: re-reading the list was all
+        # The profile, the place or the CV changed: every card is counted again without the model. That takes
+        # seconds, so the next pass does it in the background, before anything else
+        self.worker.recount_first = counting
+        self.worker.skip_fetch = not searching  # the same search: nothing new to download
+        if self.refreshing:  # the running pass read the old settings: it stops and starts over
+            self.worker.cancel()
+            self.refresh_again = True
+            self.status_label.setText("Settings changed: starting again with them…")
+        else:
+            self.refresh(manual=searching)
 
     def open_job(self) -> None:
         QDesktopServices.openUrl(QUrl(self.current["url"]))
