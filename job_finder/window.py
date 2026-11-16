@@ -21,6 +21,7 @@ from job_finder.settings import Settings
 from job_finder.worker import Worker, list_keys, read_cv
 
 COLUMNS = ["Tags", "Job", "Company", "Location", "Posted"]  # Tags: how many of the user's skills the ad mentions
+FOUND_WIDTHS = {2: 150, 3: 105, 4: 115}  # the found list's columns of a fixed width: company, location, posted
 APPLIED_COLUMNS = ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
 LISTS = [("have", "YOU HAVE", "✓"), ("missing", "MISSING", "✕"), ("risks", "RISKS", "!")]  # a score from the model
 # A counted score: the same three places show must-haves, nice-to-haves and blockers; marks by the match
@@ -31,6 +32,7 @@ ASK_NAMES = {"language": "Language", "experience": "Experience", "seniority": "L
              "workplace": "Workplace", "pay": "Pay", "citizenship": "Citizenship", "hours": "Hours", "work": "Work",
              "stack": "Stack"}
 UNREAD_NOTE = "The AI hasn't read this ad yet: what it asks for will appear here and as marks in the list."
+MARKS_ROLE = Qt.UserRole  # a title cell keeps its job's marks under this role
 CHIP_CHARS = 40  # a longer skill (the model sometimes explains it) is shortened on its chip, whole in the tooltip
 COUNTED_HELP = ("How the score is counted: a must-have counts 2, a nice-to-have 1; you get the whole of it for ✓, "
                 "70 % for ≈ (a similar skill) and nothing for ✕. Score = 1 + 9 × the share you get. A blocker, "
@@ -268,9 +270,13 @@ class MainWindow(QMainWindow):
         top.addWidget(self.settings_button)
 
         self.table = _make_table(COLUMNS, 0)
-        # A long list of remote regions must not squeeze the title: fixed width, the rest is elided (full text in the card)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Interactive)
-        self.table.setColumnWidth(3, 150)
+        # A long company name, list of remote regions or "reposted · no longer listed" must not squeeze the title:
+        # fixed widths, the rest is elided (the full text is in the card)
+        for column, width in FOUND_WIDTHS.items():
+            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.Interactive)
+            self.table.setColumnWidth(column, width)
+        self.table.setWordWrap(False)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # the title column takes what is left
         self.table.itemSelectionChanged.connect(self.on_select)
         self.applied_table = _make_table(APPLIED_COLUMNS, 5)
         self.applied_table.itemSelectionChanged.connect(self.on_select_applied)
@@ -385,13 +391,18 @@ class MainWindow(QMainWindow):
         return self.verdict_box
 
     def _chips_section(self, box: QVBoxLayout) -> tuple[QLabel, "FlowLayout", list]:
+        """A caption with chips under it, in a widget of its own (the caption's parent): hidden as a whole, with
+        its spacing, while there is nothing to list."""
+        section = QWidget()
+        lines = QVBoxLayout(section)
+        lines.setContentsMargins(0, 16, 0, 0)
+        lines.setSpacing(8)
         caption = _caption("")
         holder = QWidget()
         flow = FlowLayout(holder)
-        box.addSpacing(16)
-        box.addWidget(caption)
-        box.addSpacing(8)
-        box.addWidget(holder)
+        lines.addWidget(caption)
+        lines.addWidget(holder)
+        box.addWidget(section)
         return caption, flow, []
 
     def _fill_verdict(self, evaluation: dict) -> None:
@@ -438,8 +449,7 @@ class MainWindow(QMainWindow):
             items = evaluation.get(key, [])
             met = sum(item["match"] != "no" for item in items)
             caption.setText(f"{title} · {met} of {len(items)}" if items else title)
-            for widget in (caption, flow.parentWidget()):  # nothing to list before the AI has read the ad
-                widget.setVisible(evaluation.get("read") is not False)
+            caption.parentWidget().setVisible(evaluation.get("read") is not False)  # nothing to list before the AI reads
             while flow.count():
                 flow.takeAt(0).widget().setParent(None)
             chips.clear()
@@ -930,6 +940,8 @@ class MainWindow(QMainWindow):
         def values(row):
             title = (REPOST_MARK if self._previous_application(row) else "") + row["title"]
             title_item = QTableWidgetItem(title)
+            marks = row["evaluation"].get("marks") or []  # the ad's strong facts (spec section 28.3)
+            title_item.setData(MARKS_ROLE, marks)
             if row["url"] in self.new_urls:
                 title_item.setText(NEW_MARK + title)
                 font = title_item.font()

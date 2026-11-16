@@ -1479,13 +1479,14 @@ def test_a_job_the_ai_reads_gets_its_card_in_place(window):
     window.load_rows()
     window.table.selectRow(0)
     assert window.v_title.text() == "YOUR LEVEL · 1 TAG" and window.v_about.text() == UNREAD_NOTE
-    assert window.v_must_caption.isHidden() and window.v_nice_caption.isHidden()  # nothing to list yet
+    sections = [caption.parentWidget() for caption in (window.v_must_caption, window.v_nice_caption)]
+    assert all(section.isHidden() for section in sections)  # nothing to list yet, and no gap left for it
     s = settings.load()
     read = grounding.verdict(model_answer(german=True), job, worker.read_cv(s)[0], s)
     window.on_evaluated(db.make_row(job, read, date.today().isoformat()))
     assert titles(window) == ["Junior Python dev"]  # the same row, not one more
     assert window.current["evaluation"]["marks"] == ["German B2"]  # the open card follows
-    assert window.v_about.text() == "A job." and not window.v_must_caption.isHidden()
+    assert window.v_about.text() == "A job." and not any(section.isHidden() for section in sections)
     assert [n.text() for _, n, _ in window.v_conditions] == ["Level", "Language"]
 
 
@@ -1497,3 +1498,14 @@ def test_a_tag_the_ai_found_is_shown_with_the_ads_words(window):
     window.table.selectRow(0)
     assert window.v_title.text() == "YOUR LEVEL · 2 TAGS"
     assert window.v_reason.text() == "Python · Git\nFound by the AI: Git — «Správa zdrojového kódu»"
+
+
+def test_a_long_company_does_not_squeeze_the_job_title(window):
+    # With real company names the title column used to shrink to a few letters
+    long = row("a", 8)
+    long["company"] = "Banco Plata, S.A., Institución de Banca Múltiple de la República Dominicana"
+    window.on_evaluated(long)
+    window.resize(1200, 750)
+    window.show()
+    QApplication.processEvents()
+    assert window.table.columnWidth(2) == 150 and window.table.columnWidth(1) > 200
