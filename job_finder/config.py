@@ -44,14 +44,12 @@ UPDATE_DIR = DATA_DIR / "update"  # the downloaded setup of the next version, re
 # While the app runs (also hidden in the tray) it looks for new jobs this often
 AUTO_REFRESH_HOURS = 3
 
-# A pass with more jobs to score than this doesn't start by itself (at start or every few hours): the user starts it
+# The model doesn't start reading more ads than this by itself (at start or every few hours): the user starts it.
+# The list doesn't wait for it: the program sorts every job at once (spec section 28.4)
 BIG_PASS_JOBS = 40
-SECONDS_PER_JOB = 8  # one model answer on a mid-range GPU, for the "about N min" estimates
+SECONDS_PER_JOB = 24  # one ad read by the model on a mid-range GPU, for the "about N min" estimates
 
-# A Windows notification tells about new jobs scored at least this (or the minimum score, if higher)
-NOTIFY_SCORE = 7
-
-# Jobs older than this by the site's date are not scored: the default 30-day freshness filter hides them anyway
+# Jobs older than this by the site's date are not read by the model: the default 30-day freshness filter hides them
 OLD_JOB_DAYS = 30
 
 # Sources that return their whole list: a job missing from them was probably taken down. Not junior.guru: it

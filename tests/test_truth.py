@@ -8,34 +8,33 @@ JOB = {"url": "a", "source": "Jobicy", "title": "Junior Python Developer", "comp
        "published": "2026-11-01", "description": "Python, SQL, Git.", "salary": ""}
 
 
-def test_scores_map_to_the_authors_answers():
-    # The author's three answers (spec 27.3): Apply 7–10, Maybe 5–6, Not for you below
-    assert [truth.answer(s) for s in (10, 7, 6, 5, 4, 2)] == ["yes", "yes", "maybe", "maybe", "no", "no"]
-
-
-def test_the_check_counts_agreement(tmp_path):
+def labelled(tmp_path, *ads):
     path = tmp_path / "ads.json"
-    path.write_text(json.dumps([{**JOB, "url": u, "label": l} for u, l in (("a", "yes"), ("b", "no"))]), "utf-8")
-    ads = truth.load(path)
-    assert [(ad.job.url, ad.label) for ad in ads] == [("a", "yes"), ("b", "no")]
-    read = []
-    report = truth.check(ads, read=lambda job: read.append(job.url) or {"url": job.url},
-                         judge=lambda answer, job: {"score": 8, "reason": f"r-{answer['url']}"})
-    assert read == ["a", "b"]  # every ad is read once, in order
-    assert (report["matched"], report["total"]) == (1, 2)
-    assert report["misses"] == [(JOB["title"], "no", "yes", "r-b")]
+    path.write_text(json.dumps([{**JOB, "url": url, "title": title, "label": label} for url, title, label in ads]),
+                    "utf-8")
+    return path
+
+
+def test_the_agreement_counts_pairs_the_list_orders_like_the_author(tmp_path):
+    ads = truth.load(labelled(tmp_path, ("a", "A", "yes"), ("b", "B", "maybe"), ("c", "C", "no"), ("d", "D", "no")))
+    assert [(ad.job.url, ad.label) for ad in ads] == [("a", "yes"), ("b", "maybe"), ("c", "no"), ("d", "no")]
+    places = {"a": (2, 5), "b": (1, 9), "c": (1, 3), "d": (2, 0)}
+    # Pairs with different answers: a-b, a-c, a-d, b-c, b-d; the list puts d (his "no") above b: 4 of 5
+    assert truth.agreement(ads, lambda job: places[job.url]) == 0.8
+    assert truth.agreement(ads, lambda job: (0, 0)) == 0.5  # every job in the same place: a coin
+    assert truth.agreement(ads[2:], lambda job: places[job.url]) == 0.0  # no pair to compare
 
 
 def test_the_report_prints_on_a_windows_console(tmp_path, monkeypatch):
     # Czech titles and "·" on a console in cp1251 (the author's Windows) stopped the report with UnicodeEncodeError
-    ads, answers = tmp_path / "ads.json", tmp_path / "answers.json"
-    ads.write_text(json.dumps([{**JOB, "title": "Integrační vývojář", "label": "no"}]), "utf-8")
-    answers.write_text(json.dumps({"a": {}}), "utf-8")
-    monkeypatch.setattr(settings, "load", lambda: settings.Settings())
+    ads = labelled(tmp_path, ("a", "Junior Python Developer", "yes"), ("b", "Integrační vývojář", "no"))
+    monkeypatch.setattr(settings, "load", lambda: settings.Settings(skills=["Python"], levels=["junior"]))
     monkeypatch.setattr(settings, "cv_text", lambda s: "Python developer")
-    monkeypatch.setattr(truth.grounding, "verdict", lambda answer, job, cv, s: {"score": 9, "reason": "3 of 3 · ✓"})
     console = io.TextIOWrapper(io.BytesIO(), encoding="cp1251")
     monkeypatch.setattr(sys, "stdout", console)
-    assert truth.main([str(ads), "--saved", str(answers)]) == 0
+    assert truth.main([str(ads)]) == 0
     console.flush()
-    assert "0 of 1 match the author" in console.buffer.getvalue().decode("cp1251")
+    report = console.buffer.getvalue().decode("cp1251")
+    # The junior title is the user's level, the other one a job of a general board without a level: the right order
+    assert "agrees with the author on 1.00 of the pairs (2 ads" in report
+    assert "yes   · Your level" in report and "no    · Another level" in report

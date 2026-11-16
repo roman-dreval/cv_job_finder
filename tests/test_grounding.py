@@ -121,7 +121,7 @@ def test_technologies_in_the_title_are_must_haves():
     result = verdict(answer(must_have=req("Python", "Git"), nice_to_have=[]), sarvify)
     assert marks(result["must"]) == [
         ("Python", "yes"), ("Git", "yes"), ("JavaScript", "no"), ("HTML/CSS", "no")]  # the model left them out
-    assert result["verdict"] == "Apply"
+    assert result["verdict"] == "Your level"  # an intern, as the title says
 
 
 def test_what_the_cv_is_still_learning_is_no_skill():
@@ -149,156 +149,234 @@ def test_markdown_is_taken_out_of_the_about_line():
     assert verdict(answer(work=work))["about"] == "Builds Python services with FastAPI."
 
 
-# The verdict: the author's three answers (spec section 27.3)
+# The group, the tags and the marks (spec section 28)
 
-def test_your_kind_of_work_in_your_languages_is_apply():
-    r = verdict(answer())
-    assert (r["verdict"], r["score"], r["reason"]) == ("Apply", 9, "3 of 3 must-haves · 0 of 1 nice-to-haves")
-    assert asks(r) == [("language", "ok"), ("workplace", "info")]
+REMOTE_AD = replace(AD, city="Remote")  # the site doesn't place it in the user's city
+PLAIN_AD = replace(AD, title="Python Developer", source="junior.guru")  # no level in the title, a board for beginners
 
 
-def test_the_score_follows_the_skills():
-    assert verdict(answer(), cv=CV + "\nDocker")["score"] == 10  # share 1.0
-    no_nice = answer(nice_to_have=[])
-    assert [verdict(no_nice, cv=cv)["score"] for cv in ("Python and SQL", "Python only", "Waiter")] == [9, 8, 7]
-    two = answer(must_have=req("Python", "SQL"), nice_to_have=[])
-    assert verdict(two)["score"] == 8  # fewer than three must-haves: at most 8
+def test_the_group_and_the_tags_come_from_the_ad_alone():
+    r = verdict(None, s=replace(S, skills=["Python", "SQL", "Git", "Docker", "FastAPI"]))
+    assert (r["verdict"], r["group"], r["rank"]) == ("Your level", "mine", 2)
+    assert (r["tags"], r["score"]) == (["Python", "SQL", "Git", "Docker"], 4)
+    assert r["reason"] == "Python · SQL · Git · Docker"
+    assert (r["read"], r["marks"], r["must"], r["nice"], r["about"], r["extraction"]) == (False, [], [], [], "", None)
+    assert r["asks"] == [{"kind": "seniority", "text": "Junior: named in the title", "quote": "", "mark": "ok"}]
+    assert verdict(None, s=replace(S, skills=["Kotlin"]))["reason"] == "None of your skills is named in the ad"
 
 
-def test_not_your_kind_of_work():
-    for types in (["Teaching"], ["Consulting / finance", "Data / analytics"], ["Mobile"]):
-        r = verdict(answer(work={**answer()["work"], "types": types}))
-        assert (r["verdict"], r["score"]) == ("Not for you", 2)
-    # The main kind of work decides (the model writes it first): a penetration tester at a consultancy is IT work
-    for types in (["Security", "Consulting / finance"], ["Data / analytics", "Sales / marketing / customer service"]):
-        assert verdict(answer(work={**answer()["work"], "types": types}), s=replace(S, areas=["Security", "Data / analytics"]))[
-            "verdict"] == "Apply"
-    assert verdict(answer(work={**answer()["work"], "types": ["Teaching"]}))["reason"] == \
-        "Not your kind of work: Teaching — Backend services in Python."
-    assert verdict(answer(work={**answer()["work"], "types": ["Other IT"]}))["verdict"] == "Apply"
+def test_the_title_gives_the_group():
+    r = verdict(None, PLAIN_AD)
+    assert (r["verdict"], r["rank"], r["asks"][0]["text"]) == ("Level not named", 1, "Not named")
+    general = verdict(None, replace(PLAIN_AD, source="Jobicy"))  # a general board, a beginner's profile
+    assert (general["verdict"], general["rank"]) == ("Another level", 0)
+    assert general["asks"][0]["text"] == "Not named · Jobicy isn't a board for beginners"
+    senior = verdict(answer(), replace(AD, title="Senior Python Developer"))
+    assert (senior["verdict"], senior["rank"]) == ("Another level", 0)
+    assert senior["asks"][0] == {"kind": "seniority", "text": "Senior: named in the title · you: intern, junior",
+                                 "quote": "", "mark": "doubt"}
+    assert senior["marks"] == []  # the group says it already
 
 
-def test_a_language_far_above_yours_is_a_maybe():
-    ad = with_text("Výbornou znalost českého jazyka.")
-    czech = [{"language": "Czech", "quote": "Výbornou znalost českého jazyka", "level": "native", "required": False}]
-    r = verdict(answer(languages=czech), ad)  # the model's level and "required" are not trusted
-    assert (r["verdict"], r["score"]) == ("Maybe", 6)
-    assert r["reason"] == "Requires Czech C1 · you: B1 — «Výbornou znalost českého jazyka»"
-    one_above = [{"language": "Czech", "quote": "Czech B2", "level": "B2", "required": True}]
-    assert [a["mark"] for a in verdict(answer(languages=one_above), with_text("Czech B2"))["asks"]][0] == "warn"
+def test_the_model_adds_a_tag_it_names_in_its_own_words():
+    s = replace(S, skills=["Python", "Git"])
+    czech = replace(AD, description="Python. Zkušenost se správou zdrojového kódu.")
+    code = [{"skill": "Git (version control)", "quote": "Zkušenost se správou zdrojového kódu"}]
+    r = verdict(answer(must_have=code, nice_to_have=[], languages=[], conditions=[]), czech, s=s)
+    assert (r["tags"], r["score"]) == (["Python", "Git"], 2)
+    assert r["tag_quotes"] == {"Git": "Zkušenost se správou zdrojového kódu"}
+    assert verdict(None, czech, s=s)["tags"] == ["Python"]  # the dictionary alone doesn't know these words
+    made_up = [{"skill": "Git", "quote": "Git is required"}]  # not the ad's words: counts for nothing
+    assert verdict(answer(must_have=made_up, nice_to_have=[], languages=[], conditions=[]), czech, s=s)["tags"] == [
+        "Python"]
+
+
+def test_strong_facts_are_marks_with_the_ads_words():
+    ad_ = with_text("Státní občanství ČR. Unpaid internship. Office in Bratislava. Bachelor's degree. Full-time. "
+                    "At least 3 years of experience. German B2.", REMOTE_AD)
+    conditions = [{"kind": "citizenship", "quote": "Státní občanství ČR"},
+                  {"kind": "pay", "quote": "Unpaid internship"}, {"kind": "workplace", "quote": "Office in Bratislava"},
+                  {"kind": "education", "quote": "Bachelor's degree"}, {"kind": "hours", "quote": "Full-time"},
+                  {"kind": "experience", "quote": "At least 3 years of experience"}]
     german = [{"language": "German", "quote": "German B2", "level": "B2", "required": True}]
-    assert verdict(answer(languages=german), with_text("German B2"))["reason"] == \
-        "Requires German B2 · you: none — «German B2»"
+    r = verdict(answer(conditions=conditions, languages=german), ad_)
+    assert r["marks"] == ["German B2", "Czech citizenship", "Unpaid", "Place: Office in Bratislava", "Bachelor's",
+                          "3+ years"]
+    assert asks(r) == [("seniority", "ok"), ("language", "doubt"), ("citizenship", "warn"), ("pay", "warn"),
+                       ("workplace", "warn"), ("education", "warn"), ("hours", "info"), ("experience", "doubt")]
+    assert r["asks"][1]["text"] == "German B2 · you: none"
+    assert r["asks"][2] == {"kind": "citizenship", "text": "", "quote": "Státní občanství ČR", "mark": "warn"}
+    assert r["asks"][-1]["text"] == "Requires 3+ years · you: none"
+    assert r["risks"] == r["marks"]
+    plain = verdict(None, ad_)
+    assert (r["group"], r["score"], r["tags"]) == (plain["group"], plain["score"], plain["tags"])  # marks move nothing
+
+
+def test_weak_facts_stay_in_the_card_only():
+    one_above = [{"language": "English", "quote": "English C1", "level": "C1", "required": True}]
+    r = verdict(answer(languages=one_above), with_text("English C1."))
+    assert ("language", "warn") in asks(r) and r["marks"] == []
+    # Experience without years or near the profile's, a degree when secondary school is enough, a district of the
+    # city the site itself places the job in
+    conditions = [{"kind": "experience", "quote": "Experience with testing"},
+                  {"kind": "education", "quote": "SŠ nebo VŠ vzdělání"},
+                  {"kind": "workplace", "quote": "Kanceláře v Karlíně"},
+                  {"kind": "experience", "quote": "2 years of experience"}]
+    r = verdict(answer(conditions=conditions), with_text(
+        "Experience with testing. SŠ nebo VŠ vzdělání. Kanceláře v Karlíně. 2 years of experience."))
+    assert asks(r)[2:] == [("experience", "warn"), ("education", "info"), ("workplace", "info"),
+                           ("experience", "warn")]
+    assert r["marks"] == []
+
+
+def test_a_degree_is_named_as_the_ad_names_it():
+    def mark(quote, **profile):
+        return verdict(answer(conditions=[{"kind": "education", "quote": quote}]), with_text(quote + "."),
+                       s=replace(S, **profile))["marks"]
+
+    assert mark("Master's degree in Computer Science") == ["Master's"]
+    assert mark("VŠ vzdělání minimálně Bc. stupně") == ["Bachelor's"]
+    assert mark("University education in a technical field") == ["Degree"]  # a degree, no matter which
+    assert mark("PhD in machine learning") == ["PhD"]
+    assert mark("Bachelor's degree", education="bachelor") == []  # the profile has it
+    line = "Studying for a Degree in Computer Science or similar"
+    assert mark(line) == []  # the profile is studying: what the ad asks
+    assert mark(line, education="none") == ["Degree"]
+
+
+def test_a_place_out_of_reach_is_a_mark_only_for_a_job_listed_elsewhere():
+    place = [{"kind": "workplace", "quote": "Office in Bratislava"}]
+    assert verdict(answer(conditions=place), with_text("Office in Bratislava."))["marks"] == []  # the site: Prague
+    assert verdict(answer(conditions=place), with_text("Office in Bratislava.", REMOTE_AD))["marks"] == [
+        "Place: Office in Bratislava"]
+    assert verdict(answer(), REMOTE_AD)["marks"] == []  # "Hybrid, Prague office" names the user's city
+    remote = [{"kind": "workplace", "quote": "Fully remote"}]
+    ad_ = with_text("Fully remote.", REMOTE_AD)
+    assert verdict(answer(conditions=remote), ad_)["marks"] == []
+    assert verdict(answer(conditions=remote), ad_, s=replace(S, remote=False))["marks"] == ["Place: Fully remote"]
+    long = "Hybrid work environment: 3 days office 2 day home option"
+    cut = verdict(answer(conditions=[{"kind": "workplace", "quote": long}]), with_text(long + ".", REMOTE_AD))
+    assert cut["marks"] == ["Place: " + long[:grounding.MARK_CHARS - 1].rstrip() + "…"]
+    assert cut["asks"][-1]["quote"] == long  # the card keeps the whole quote
+
+
+def test_a_language_far_above_yours_is_a_mark():
+    ad_ = with_text("Výbornou znalost českého jazyka.")
+    czech = [{"language": "Czech", "quote": "Výbornou znalost českého jazyka", "level": "native", "required": False}]
+    r = verdict(answer(languages=czech), ad_)  # the model's level and "required" are not trusted
+    assert r["marks"] == ["Czech C1"]
+    assert r["asks"][1] == {"kind": "language", "text": "Czech C1 · you: B1",
+                            "quote": "Výbornou znalost českého jazyka", "mark": "doubt"}
     welcomed = [{"language": "German", "quote": "German is a plus", "level": "B1", "required": True}]
-    assert verdict(answer(languages=welcomed), with_text("German is a plus."))["verdict"] == "Apply"
+    assert verdict(answer(languages=welcomed), with_text("German is a plus."))["marks"] == []
 
 
 def test_czech_and_slovak_count_for_each_other():
     slovak = [{"language": "Slovak", "quote": "Výborná znalosť slovenského jazyka", "level": "C1", "required": True}]
-    ad = with_text("Výborná znalosť slovenského jazyka.")
-    assert verdict(answer(languages=slovak), ad)["verdict"] == "Maybe"
-    assert verdict(answer(languages=slovak), ad, s=replace(S, languages={"Czech": "C1"}))["verdict"] == "Apply"
+    ad_ = with_text("Výborná znalosť slovenského jazyka.")
+    assert verdict(answer(languages=slovak), ad_)["marks"] == ["Slovak C1"]
+    assert verdict(answer(languages=slovak), ad_, s=replace(S, languages={"Czech": "C1"}))["marks"] == []
 
 
-def test_an_ad_in_czech_that_names_no_czech():
-    ad = with_text("Řešíme úkoly v týmu, věříme v rozvoj. " * 4)
-    r = verdict(answer(), ad)
-    assert r["reason"] == ("The ad is in Czech and names no level: such ads usually ask for excellent Czech · "
-                           "you: B1")
-    assert verdict(answer(), ad, s=replace(S, languages={"English": "B2", "Czech": "B2"}))["verdict"] == "Apply"
+def test_profile_levels_in_any_spelling():
+    czech = [{"language": "Czech", "quote": "Výbornou znalost českého jazyka", "level": "C1", "required": True}]
+    ad_ = with_text("Výbornou znalost českého jazyka.")
+    assert verdict(answer(languages=czech), ad_, s=replace(S, languages={"Czech": "c1 "}))["marks"] == []
+    assert verdict(answer(languages=czech), ad_, s=replace(S, languages={"Czech": "Native"}))["marks"] == []
 
 
-def test_years_far_beyond_yours_is_a_maybe():
-    three = [{"kind": "experience", "quote": "At least 3 years of experience"}]
-    r = verdict(answer(conditions=three), with_text("At least 3 years of experience."))
-    assert r["reason"] == "Requires 3+ years · you: none — «At least 3 years of experience»"
-    two = [{"kind": "experience", "quote": "2 years of experience"}]
-    r = verdict(answer(conditions=two), with_text("2 years of experience."))
-    assert r["verdict"] == "Apply" and r["asks"][-1]["mark"] == "warn"
+def test_an_ad_in_czech_that_names_no_czech_is_a_line_of_the_card():
+    ad_ = with_text("Řešíme úkoly v týmu, věříme v rozvoj. " * 4)
+    r = verdict(answer(), ad_)
+    assert {"kind": "language", "text": "Czech, level not stated · you: B1", "quote": "", "mark": "warn"} in r["asks"]
+    assert r["marks"] == []  # most Czech ads would carry it
+    fluent = verdict(answer(), ad_, s=replace(S, languages={"English": "B2", "Czech": "B2"}))
+    assert ("language", "warn") not in asks(fluent)
+    assert asks(verdict(None, ad_)) == [("seniority", "ok")]  # nobody has read the ad yet: nothing about languages
 
 
-def test_a_role_two_levels_above_is_a_maybe():
-    assert verdict(answer(), replace(AD, title="Senior Python Developer"))["reason"] == \
-        "Senior role · you: intern, junior"
-    medior = verdict(answer(), replace(AD, title="Medior Python Developer"))
-    assert medior["verdict"] == "Apply" and ("seniority", "warn") in asks(medior)
+def test_a_level_named_in_the_text_is_a_mark():
+    medior = [{"kind": "seniority", "quote": "Mediorní pozice"}]
+    r = verdict(answer(conditions=medior), with_text("Mediorní pozice.", PLAIN_AD))
+    assert r["marks"] == ["Mid level in the ad"] and r["asks"][-1]["text"] == "Mid level · you: intern, junior"
+    assert (r["group"], r["asks"][-1]["mark"]) == ("unknown", "warn")  # the mark doesn't move the job
+    senior = [{"kind": "seniority", "quote": "Senior Python Developer"}]
+    r = verdict(answer(conditions=senior), replace(AD, title="Senior Python Developer"))
+    assert r["marks"] == [] and r["asks"][-1]["mark"] == "doubt"  # the title's level is the group already
+    mine = [{"kind": "seniority", "quote": "junior or medior"}]
+    assert verdict(answer(conditions=mine), with_text("junior or medior.", PLAIN_AD))["marks"] == []
 
 
-def test_another_main_language_is_a_maybe():
-    r = verdict(answer(must_have=req("C#")), CSHARP_AD, cv=CPP_CV)
-    assert (r["verdict"], r["reason"]) == ("Maybe", "Main language C#/.NET isn't in your CV")
+def test_work_outside_it_or_outside_your_areas_is_a_mark():
+    def typed(*types, **profile):
+        return verdict(answer(work={**answer()["work"], "types": list(types)}), s=replace(S, **profile))
+
+    teaching = typed("Teaching")
+    assert teaching["marks"] == ["Not IT: Teaching"]
+    assert teaching["asks"][1] == {"kind": "work", "text": "Not IT: Teaching", "quote": "Required: Python, SQL, Git.",
+                                   "mark": "doubt"}
+    assert (teaching["group"], teaching["score"]) == ("mine", verdict(answer())["score"])  # still in its place
+    assert typed("Consulting / finance", "Data / analytics")["marks"] == ["Not IT: Consulting / finance"]
+    assert typed("Mobile")["marks"] == ["Not your area: Mobile"]
+    # The main kind of work decides (the model writes it first): a penetration tester at a consultancy is IT work
+    areas = ["Security", "Data / analytics"]
+    assert typed("Security", "Consulting / finance", areas=areas)["marks"] == []
+    assert typed("Data / analytics", "Sales / marketing / customer service", areas=areas)["marks"] == []
+    assert typed("Other IT")["marks"] == []
+
+
+def test_another_main_language_is_a_mark_before_the_model_reads_too():
+    r = verdict(None, CSHARP_AD, cv=CPP_CV, s=replace(S, skills=["C/C++", "Git"]))
+    assert r["marks"] == ["Stack: C#/.NET"]
+    assert r["asks"][-1] == {"kind": "stack", "text": "Main language C#/.NET isn't among your skills", "quote": "",
+                             "mark": "warn"}
     fnz = replace(AD, title="Graduate Analyst Developer", description="Znalost C#, Java nebo C++.")
-    r = verdict(answer(must_have=[], nice_to_have=req("C#", "Java", "C++")), fnz)
-    assert (r["verdict"], r["score"]) == ("Maybe", 5)  # only welcomed, still the job's languages
-    assert r["reason"] == "None of the job's languages is in your CV: Java, C#/.NET, C/C++"
+    r = verdict(answer(must_have=[], nice_to_have=req("C#", "Java", "C++"), languages=[], conditions=[]), fnz)
+    assert r["marks"] == ["Stack: Java, C#/.NET, C/C++"]
+    assert r["asks"][-1]["text"] == "None of the job's languages is among your skills: Java, C#/.NET, C/C++"
+    assert verdict(None)["marks"] == []  # Python is the user's
 
 
-def test_the_ads_languages_count_even_when_the_model_lists_cv_skills():
+def test_the_ads_languages_count_even_when_the_model_lists_other_skills():
     emetlab = replace(AD, title="Junior Software Engineer",
                       description="You write Python, C#, TypeScript or JavaScript. Networking and tests.")
-    # The model listed only some of the ad's skills
-    result = verdict(answer(must_have=[{"skill": "Networking (TCP/IP sockets)", "quote": "Networking"}],
-                            nice_to_have=[]), emetlab, cv=CPP_CV)
-    assert result["verdict"] == "Maybe"
-    assert result["reason"] == "None of the job's languages is in your CV: Python, C#/.NET, JavaScript, TypeScript"
-    assert verdict(answer(), emetlab)["verdict"] == "Apply"  # Python is in this CV
+    listed = answer(must_have=[{"skill": "Networking (TCP/IP sockets)", "quote": "Networking"}], nice_to_have=[],
+                    languages=[], conditions=[])
+    cpp = replace(S, skills=["C/C++"])
+    assert verdict(listed, emetlab, cv=CPP_CV, s=cpp)["marks"] == ["Stack: Python, C#/.NET, JavaScript, TypeScript"]
+    assert verdict(listed, emetlab)["marks"] == []  # Python is in this profile
 
 
 def test_a_quote_the_ad_doesnt_have_counts_for_nothing():
     plain = replace(AD, title="Junior Developer")  # no technology in the title to become a must-have
     r = verdict(answer(languages=[{"language": "German", "quote": "German C1", "level": "C1", "required": True}],
                        must_have=req("Kubernetes")), plain)
-    assert r["verdict"] == "Apply" and r["must"] == []
-    assert r["reason"] == "The ad names no concrete requirements: read it before applying"
+    assert (r["must"], r["marks"]) == ([], [])
 
 
-def test_other_conditions_are_warnings_with_quotes():
-    ad = with_text("Státní občanství ČR. Unpaid internship. Office in Bratislava. Bachelor's degree. Full-time.")
-    conditions = [{"kind": "citizenship", "quote": "Státní občanství ČR"},
-                  {"kind": "pay", "quote": "Unpaid internship"}, {"kind": "workplace", "quote": "Office in Bratislava"},
-                  {"kind": "education", "quote": "Bachelor's degree"}, {"kind": "hours", "quote": "Full-time"}]
-    r = verdict(answer(conditions=conditions), ad)
-    assert r["verdict"] == "Apply" and r["reason"].endswith(" · ⚠ Requires Czech citizenship")
-    assert asks(r)[1:] == [("citizenship", "warn"), ("pay", "warn"), ("workplace", "warn"), ("education", "warn"),
-                           ("hours", "info")]
-    assert r["asks"][1] == {"kind": "citizenship", "text": "", "quote": "Státní občanství ČR", "mark": "warn"}
-
-
-def test_a_citizenship_the_ad_only_doesnt_discriminate_by_is_no_warning():
+def test_a_citizenship_the_ad_only_doesnt_discriminate_by_is_no_mark():
     line = "We don't discriminate based on national origin or citizenship"
     r = verdict(answer(conditions=[{"kind": "citizenship", "quote": line}]), with_text(line + "."))
-    assert asks(r)[1:] == [("citizenship", "info")] and "⚠" not in r["reason"]
+    assert asks(r)[-1] == ("citizenship", "info") and r["marks"] == []
     permit = "Applicants must be eligible to work in the Czech Republic"
     r = verdict(answer(conditions=[{"kind": "citizenship", "quote": permit}]), with_text(permit + "."))
-    assert asks(r)[1:] == [("citizenship", "info")]  # a work permit is no citizenship
+    assert asks(r)[-1] == ("citizenship", "info") and r["marks"] == []  # a work permit is no citizenship
+    eu = "we require EU citizenship holders"
+    assert verdict(answer(conditions=[{"kind": "citizenship", "quote": eu}]), with_text(eu + "."))["marks"] == [
+        "EU citizenship"]
 
 
 def test_an_odd_answer_still_gets_a_verdict():
     for odd in ({}, {"work": "x", "languages": "Czech", "conditions": None, "must_have": [None, 5]},
                 {"work": {"types": []}}, {"work": {"types": ["Nonsense"]}}):
-        assert verdict(odd)["verdict"] == "Apply"  # nothing it can check: Other IT, no doubts
-
-
-def test_profile_levels_in_any_spelling():
-    czech = [{"language": "Czech", "quote": "Výbornou znalost českého jazyka", "level": "C1", "required": True}]
-    ad = with_text("Výbornou znalost českého jazyka.")
-    assert verdict(answer(languages=czech), ad, s=replace(S, languages={"Czech": "c1 "}))["verdict"] == "Apply"
-    assert verdict(answer(languages=czech), ad, s=replace(S, languages={"Czech": "Native"}))["verdict"] == "Apply"
+        r = verdict(odd)
+        assert (r["verdict"], r["read"], r["marks"], r["types"]) == ("Your level", True, [], ["Other IT"])
 
 
 def test_older_readers_get_their_fields():
     r = verdict(answer())
     assert (r["have"], r["missing"], r["summary"]) == (["Python", "SQL", "Git"], ["Docker"], r["about"])
     assert r["extraction"] == answer()
-
-
-def test_an_ad_asking_for_students_is_no_degree_warning():
-    line = "Studying for a Degree in Computer Science or similar"
-    r = verdict(answer(conditions=[{"kind": "education", "quote": line}]), with_text(line + "."))
-    assert asks(r)[1:] == [("education", "info")]  # the profile is studying: what the ad asks
-    r = verdict(answer(conditions=[{"kind": "education", "quote": line}]), with_text(line + "."),
-                s=replace(S, education="none"))
-    assert asks(r)[1:] == [("education", "warn")]
 
 
 def ad(title, description=""):

@@ -94,7 +94,7 @@ def test_the_rules_are_the_same_for_everyone():
 
 def test_fingerprint_ignores_the_profile():
     s = Settings(cv_path="a", skills=["Python"], main_skill="Python", languages={"English": "B2"})
-    assert llm.fingerprint(s) == llm.fingerprint(replace(s, skills=["Go"], main_skill="Go", min_score=7,
+    assert llm.fingerprint(s) == llm.fingerprint(replace(s, skills=["Go"], main_skill="Go", min_tags=7,
                                                          levels=["mid"], languages={"English": "C1"}))
 
 

@@ -52,3 +52,11 @@ def test_time_left():
     assert time_left_text(20.0, 2, 10) == ""
     assert time_left_text(30.0, 3, 213) == "~35 min left"  # 10 s per job, 210 left
     assert time_left_text(30.0, 3, 6) == "<1 min left"
+
+
+def test_best_puts_the_users_level_first_then_the_tags():
+    rows = [r("few", score=1) | {"rank": 2}, r("many", score=5) | {"rank": 1}, r("more", score=3) | {"rank": 2},
+            r("older", score=9)]  # a score of an older version has no rank: below the groups
+    assert urls(visible_rows(rows, "", None, "Best", TODAY)) == ["more", "few", "many", "older"]
+    newer = [r("few", score=1, published="2026-10-16", first_seen="2026-10-16") | {"rank": 1}, *rows[1:]]
+    assert urls(visible_rows(newer, "", None, "Newest", TODAY))[0] == "few"  # Newest: the date first

@@ -1,22 +1,20 @@
-"""The truth set (spec section 27.6): the author's own answers to real ads, and how many of them the scoring gives
-too. Run with the installed app's data, the app closed (one model fits the graphics card):
-    JOB_FINDER_DATA="$LOCALAPPDATA/Job Finder" python -m job_finder.truth truth/ads.json [--saved truth/answers.json]
+"""The truth set (spec sections 27.6, 28): the author's own answers to real ads, and how well the order of the list
+agrees with them. The order comes from the program alone, so the model isn't needed. Run with the installed app's
+data:
+    JOB_FINDER_DATA="$LOCALAPPDATA/Job Finder" python -m job_finder.truth truth/ads.json truth/ads2.json
 """
 import json
 import sys
 from dataclasses import dataclass, fields
+from itertools import product
 from pathlib import Path
 from typing import Callable
 
-from job_finder import grounding, llm, settings
+from job_finder import grounding, settings
 from job_finder.sources import Job
 
 JOB_FIELDS = [field.name for field in fields(Job)]
-
-
-def answer(score: int) -> str:
-    """The author's answer a score stands for: Apply 7–10, Maybe 5–6, Not for you below (spec section 27.3)."""
-    return "yes" if score >= 7 else "maybe" if score >= 5 else "no"
+ORDER = {"yes": 2, "maybe": 1, "no": 0}  # the author's answers, the best first
 
 
 @dataclass
@@ -31,48 +29,37 @@ def load(path: Path) -> list[TruthAd]:
             for entry in json.loads(Path(path).read_text(encoding="utf-8"))]
 
 
-def check(ads: list[TruthAd], read: Callable[[Job], dict], judge: Callable[[dict, Job], dict]) -> dict:
-    """How many ads get the author's answer: read gives the model's answer, judge the program's verdict on it."""
-    misses = []
-    for ad in ads:
-        result = judge(read(ad.job), ad.job)
-        got = answer(result["score"])
-        if got != ad.label:
-            misses.append((ad.job.title, ad.label, got, result.get("reason", "")))
-    return {"matched": len(ads) - len(misses), "total": len(ads), "misses": misses}
+def agreement(ads: list[TruthAd], place: Callable[[Job], tuple]) -> float:
+    """Of the pairs of ads the author answered differently, the share the list puts the same way round: the one he
+    liked more stands higher (a tie counts half). 1.0 = every pair, 0.5 = like a coin."""
+    places = [(ORDER[ad.label], place(ad.job)) for ad in ads]
+    good = pairs = 0
+    for (liked, high), (other, low) in product(places, places):
+        if liked > other:
+            pairs += 1
+            good += 1 if high > low else 0.5 if high == low else 0
+    return good / pairs if pairs else 0.0
 
 
 def main(argv: list[str]) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # Czech titles on a cp1251 console: "?" instead of a crash
-    ads_path = Path(argv[0])
-    saved = Path(argv[argv.index("--saved") + 1]) if "--saved" in argv else None
     s = settings.load()
     if s is None:
         print("No settings: run the app's setup first, or point JOB_FINDER_DATA at the installed app's data")
         return 1
     cv = settings.cv_text(s)
-    ads = load(ads_path)
-    answers_path = saved or ads_path.parent / "answers.json"
-    answers = json.loads(answers_path.read_text(encoding="utf-8")) if answers_path.exists() else {}
+    ads = [ad for path in argv for ad in load(Path(path))]
 
-    def read(job: Job) -> dict:
-        if saved is None:  # a fresh answer of the model, kept after each ad: a long run can be judged again
-            answers[job.url] = llm.evaluate(job, llm.render_rules(s))
-            answers_path.write_text(json.dumps(answers, ensure_ascii=False, indent=1), encoding="utf-8")
-            print(f"read {len(answers)}: {job.title[:60]}", flush=True)
-        return answers[job.url]
+    def place(job: Job) -> tuple:
+        result = grounding.verdict(None, job, cv, s)
+        return result["rank"], result["score"]
 
-    if saved is None:
-        llm.prepare(llm.model_name(s))
-    try:
-        report = check(ads, read, lambda answer_, job: grounding.verdict(answer_, job, cv, s))
-    finally:
-        if saved is None:
-            llm.release()
-    print(f"{report['matched']} of {report['total']} match the author")
-    for title, label, got, reason in report["misses"]:
-        print(f"  author {label:5} · got {got:5} · {title[:50]} · {reason[:110]}")
+    share = agreement(ads, place)
+    print(f"The list's order agrees with the author on {share:.2f} of the pairs ({len(ads)} ads; 0.50 = a coin)")
+    for ad in sorted(ads, key=lambda ad: place(ad.job), reverse=True):
+        result = grounding.verdict(None, ad.job, cv, s)
+        print(f"  {ad.label:5} · {result['verdict']:15} · {result['score']:2} tags · {ad.job.title[:60]}")
     return 0
 
 

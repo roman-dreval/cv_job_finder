@@ -45,7 +45,8 @@ def is_reposted(published: str, first_seen: str) -> bool:
 
 
 def visible_rows(rows: list[dict], query: str, days: int | None, order: str, today: date) -> list[dict]:
-    """Found rows that pass the search and freshness filters, in the chosen order ("Best" or "Newest")."""
+    """Found rows that pass the search and freshness filters, in the chosen order: "Best" = the group of the user's
+    level first, in a group the more of the user's tags the higher (spec section 28.2); or "Newest"."""
     needle = query.strip().lower()
     shown = []
     for row in rows:
@@ -58,7 +59,8 @@ def visible_rows(rows: list[dict], query: str, days: int | None, order: str, tod
 
     def key(row):
         day = job_date(row["published"], row.get("first_seen", ""))  # "" sorts below any date
-        return (day, row["score"]) if order == "Newest" else (row["score"], day)
+        place = (row.get("rank", 0), row["score"])
+        return (day, *place) if order == "Newest" else (*place, day)
 
     return sorted(shown, key=key, reverse=True)
 

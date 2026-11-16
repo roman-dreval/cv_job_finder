@@ -14,13 +14,13 @@ from PySide6.QtWidgets import (
     QSizePolicy, QStackedWidget, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from job_finder import (busy, config, db, description, freshness, grounding, insights, llm, settings, sources,
-                        style, updates)
+from job_finder import (busy, config, db, description, freshness, grounding, insights, levels, llm, settings,
+                        sources, style, updates)
 from job_finder.flow_layout import FlowLayout
 from job_finder.settings import Settings
-from job_finder.worker import Worker, read_cv, recount
+from job_finder.worker import Worker, list_keys, read_cv, recount
 
-COLUMNS = ["Score", "Job", "Company", "Location", "Posted"]
+COLUMNS = ["Tags", "Job", "Company", "Location", "Posted"]  # Tags: how many of the user's skills the ad mentions
 APPLIED_COLUMNS = ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
 LISTS = [("have", "YOU HAVE", "✓"), ("missing", "MISSING", "✕"), ("risks", "RISKS", "!")]  # a score from the model
 # A counted score: the same three places show must-haves, nice-to-haves and blockers; marks by the match
@@ -28,7 +28,9 @@ MATCH_MARKS = {"yes": ("✓", "have"), "similar": ("≈", "risks"), "no": ("✕"
 # A line of "what the ad asks": its mark and the colour it takes from style.MATCH_COLORS (info: muted)
 ASK_MARKS = {"ok": ("✓", "yes"), "warn": ("⚠", "similar"), "doubt": ("✕", "no"), "info": ("·", "")}
 ASK_NAMES = {"language": "Language", "experience": "Experience", "seniority": "Level", "education": "Education",
-             "workplace": "Workplace", "pay": "Pay", "citizenship": "Citizenship", "hours": "Hours"}
+             "workplace": "Workplace", "pay": "Pay", "citizenship": "Citizenship", "hours": "Hours", "work": "Work",
+             "stack": "Stack"}
+UNREAD_NOTE = "The AI hasn't read this ad yet: what it asks for will appear here and as marks in the list."
 CHIP_CHARS = 40  # a longer skill (the model sometimes explains it) is shortened on its chip, whole in the tooltip
 COUNTED_HELP = ("How the score is counted: a must-have counts 2, a nice-to-have 1; you get the whole of it for ✓, "
                 "70 % for ≈ (a similar skill) and nothing for ✕. Score = 1 + 9 × the share you get. A blocker, "
@@ -116,11 +118,15 @@ def _make_table(columns: list[str], center: int) -> QTableWidget:
     return table
 
 
-def _score_item(score: int) -> QTableWidgetItem:
-    """Score cell: centered, bold, colored by score."""
-    item = QTableWidgetItem(str(score))
+def _score_item(row: dict) -> QTableWidgetItem:
+    """The number cell: centered, bold. The number of the user's tags in the colour of the job's group (spec section
+    28); a score of an older version in the colour of its band."""
+    evaluation = row["evaluation"]
+    item = QTableWidgetItem(str(row["score"]))
     item.setTextAlignment(Qt.AlignCenter)
-    item.setForeground(QColor(style.score_colors(score)[1]))
+    grouped = "tags" in evaluation and evaluation.get("verdict") in style.VERDICT_COLORS
+    item.setForeground(QColor(style.VERDICT_COLORS[evaluation["verdict"]][1] if grouped
+                              else style.score_colors(row["score"])[1]))
     font = item.font()
     font.setBold(True)
     item.setFont(font)
@@ -190,7 +196,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Job Finder")
         self.resize(1200, 750)
-        self.rows: list[dict] = []        # found jobs scored above the threshold
+        self.rows: list[dict] = []        # found jobs that mention a skill of the user's, of every group
         self.cv_skills: frozenset[str] = frozenset()  # the CV's technologies: coloured in the description
         self.visible: list[dict] = []     # found jobs that pass the filters, in table order
         self.applied: list[dict] = []     # applications, newest first
@@ -199,7 +205,7 @@ class MainWindow(QMainWindow):
         self.current: dict | None = None  # selected row: a found job or an application (has a status key)
         self.refreshing = False  # a refresh (download or scoring) is running
         self.refresh_again = False  # the search changed during a refresh: one more pass after it
-        self.scored_urls: set[str] = set()  # jobs scored during the current refresh, for the notification
+        self.listed_urls: set[str] = set()  # jobs put into the list during the current refresh, for the notification
         self.started = 0.0  # when the current scoring pass began, by clock()
         self.description_open = False  # the card's description stays open from job to job
         self.settings: Settings | None = None  # re-read with the list; None before the first-run wizard
@@ -299,6 +305,7 @@ class MainWindow(QMainWindow):
         self.worker = Worker()
         self.worker.status.connect(self.status_label.setText)
         self.worker.progress.connect(self.on_progress)
+        self.worker.listed.connect(self.on_listed)
         self.worker.evaluated.connect(self.on_evaluated)
         self.worker.finished.connect(self.on_finished)
         # Imported here: ready_window takes _label from this module
@@ -385,8 +392,15 @@ class MainWindow(QMainWindow):
         self.v_band.setStyleSheet(f"QFrame#verdictBand {{ background: {background}; border-radius: 8px; }}")
         self.v_title.setStyleSheet(f"background: transparent; color: {color}; font-size: 12pt; font-weight: 700;")
         self.v_reason.setStyleSheet(f"background: transparent; color: {color};")
-        self.v_title.setText(f"{evaluation['verdict'].upper()} · {evaluation['score']}/10")
-        self.v_reason.setText(evaluation.get("reason", ""))
+        if "tags" in evaluation:  # the group and the user's tags (spec section 28); a tag the AI found, with its quote
+            tags = evaluation["score"]
+            self.v_title.setText(f"{evaluation['verdict'].upper()} · {tags} {'TAG' if tags == 1 else 'TAGS'}")
+            found = [f"{name} — «{quote}»" for name, quote in evaluation.get("tag_quotes", {}).items()]
+            self.v_reason.setText(evaluation.get("reason", "") + ("\nFound by the AI: " + "; ".join(found)
+                                                                  if found else ""))
+        else:  # a verdict of 1.4–1.6 with its score
+            self.v_title.setText(f"{evaluation['verdict'].upper()} · {evaluation['score']}/10")
+            self.v_reason.setText(evaluation.get("reason", ""))
         while self.v_grid.count():
             self.v_grid.takeAt(0).widget().setParent(None)  # off the window now, not after deleteLater
         self.v_conditions = []
@@ -417,6 +431,8 @@ class MainWindow(QMainWindow):
             items = evaluation.get(key, [])
             met = sum(item["match"] != "no" for item in items)
             caption.setText(f"{title} · {met} of {len(items)}" if items else title)
+            for widget in (caption, flow.parentWidget()):  # nothing to list before the AI has read the ad
+                widget.setVisible(evaluation.get("read") is not False)
             while flow.count():
                 flow.takeAt(0).widget().setParent(None)
             chips.clear()
@@ -434,7 +450,7 @@ class MainWindow(QMainWindow):
                 flow.addWidget(chip)
                 if item["match"]:
                     chips.append(chip)
-        self.v_about.setText(evaluation.get("about") or "—")
+        self.v_about.setText(evaluation.get("about") or (UNREAD_NOTE if evaluation.get("read") is False else "—"))
 
     def _build_details(self) -> QWidget:
         """Details card: header with the score, application pills, facts, "why", lists; buttons at the bottom."""
@@ -632,9 +648,15 @@ class MainWindow(QMainWindow):
         self.freshness_buttons = QButtonGroup(self)
         self.order_buttons = QButtonGroup(self)
         header = QWidget()
-        head = QHBoxLayout(header)
-        head.setContentsMargins(12, 10, 12, 10)
+        rows = QVBoxLayout(header)  # the search and the segments; under them the chips that show or hide groups
+        rows.setContentsMargins(12, 10, 12, 10)
+        rows.setSpacing(8)
+        head = QHBoxLayout()
         head.setSpacing(10)
+        rows.addLayout(head)
+        chips = QHBoxLayout()
+        chips.setSpacing(8)
+        rows.addLayout(chips)
         head.addWidget(self.search, 1)
         for group, labels, default in [
                 (self.freshness_buttons, [(label, tip) for label, tip, _ in freshness.FRESHNESS], 2),
@@ -657,7 +679,15 @@ class MainWindow(QMainWindow):
         self.hide_gone_button.setObjectName("toggleChip")
         self.hide_gone_button.setToolTip("Hide the jobs their site no longer lists")
         self.hide_gone_button.toggled.connect(self.toggle_hide_gone)
-        head.addWidget(self.hide_gone_button)
+        self.other_button = QPushButton("Other levels")
+        self.other_button.setCheckable(True)
+        self.other_button.setObjectName("toggleChip")
+        self.other_button.setToolTip("Also show the jobs of other levels: the ones a title or its site calls senior or "
+                                     "medior, and for a beginner the jobs of general boards that name no level")
+        self.other_button.toggled.connect(self.toggle_other)
+        chips.addWidget(self.other_button)
+        chips.addWidget(self.hide_gone_button)
+        chips.addStretch(1)
         self.no_match = QLabel("No jobs match the filters", alignment=Qt.AlignCenter)
         self.no_match.setObjectName("empty")
         self.found_pages = QStackedWidget()  # 0: the table, 1: nothing passes the filters
@@ -848,14 +878,16 @@ class MainWindow(QMainWindow):
         return self.applied_by_key.get(sources.same_job_key(row["company"], row["title"]))
 
     def load_rows(self) -> None:
-        """Re-read found jobs (scored under the current CV) and applications from the database."""
+        """Re-read found jobs (read by the AI or only sorted by the program) and applications from the database."""
         self.settings = settings.load()
-        self.hide_gone_button.blockSignals(True)  # the saved choice, without saving it again
-        self.hide_gone_button.setChecked(bool(self.settings and self.settings.hide_gone))
-        self.hide_gone_button.blockSignals(False)
+        for button, checked in ((self.hide_gone_button, bool(self.settings and self.settings.hide_gone)),
+                                (self.other_button, bool(self.settings and self.settings.show_other))):
+            button.blockSignals(True)  # the saved choice, without saving it again
+            button.setChecked(checked)
+            button.blockSignals(False)
         cv = read_cv(self.settings)
         if cv:  # also jobs their source stopped listing in the last week: muted, with a note to check the link
-            self.rows = db.list_jobs(cv[1], self.settings.min_score, config.GONE_DAYS)
+            self.rows = db.list_jobs(list_keys(cv[1]), self.settings.min_tags, config.GONE_DAYS)
             self.cv_skills = grounding.cv_technologies(cv[0])
         elif self.settings is None:
             self.rows = []
@@ -879,7 +911,12 @@ class MainWindow(QMainWindow):
         limits = self.settings or Settings()
         days = freshness.FRESHNESS[self.freshness_buttons.checkedId()][2]
         order = freshness.ORDERS[self.order_buttons.checkedId()]
-        self.visible = freshness.visible_rows(self.rows, self.search.text(), days, order, today)
+        # The jobs of other levels wait behind the Other levels button (spec section 28.2)
+        other = sum(1 for row in self.rows if row["evaluation"].get("group") == levels.OTHER)
+        self.other_button.setText(f"Other levels · {other}" if other else "Other levels")
+        listed = self.rows if self.other_button.isChecked() else [
+            row for row in self.rows if row["evaluation"].get("group") != levels.OTHER]
+        self.visible = freshness.visible_rows(listed, self.search.text(), days, order, today)
         if self.hide_gone_button.isChecked():  # Hide removed: the jobs their site no longer lists
             self.visible = [row for row in self.visible if not row.get("gone_at")]
 
@@ -901,17 +938,17 @@ class MainWindow(QMainWindow):
             items = [title_item, QTableWidgetItem(row["company"]), QTableWidgetItem(row["city"]),
                      QTableWidgetItem(posted)]
             age = freshness.age_days(day, today)
-            if gone or (age is not None and age > limits.stale_job_days):  # old or gone: muted, the score keeps its colour
+            if gone or (age is not None and age > limits.stale_job_days):  # old or gone: muted, the number keeps its colour
                 for item in items:
                     item.setForeground(QColor(style.COLORS["muted"]))
-            return [_score_item(row["score"]), *items]
+            return [_score_item(row), *items]
 
         _fill_table(self.table, self.visible, values, selected)
         new = sum(1 for row in self.visible if row["url"] in self.new_urls)
         self.found_tab.setText(f"Found · {len(self.visible)}" + (f" (+{new})" if new else ""))
-        self.shown_label.setText(f"{len(self.visible)} of {len(self.rows)} shown")
-        self.shown_label.setVisible(len(self.visible) < len(self.rows))
-        self.found_pages.setCurrentIndex(1 if self.rows and not self.visible else 0)
+        self.shown_label.setText(f"{len(self.visible)} of {len(listed)} shown")
+        self.shown_label.setVisible(len(self.visible) < len(listed))
+        self.found_pages.setCurrentIndex(1 if listed and not self.visible else 0)
         if selected and selected not in (row["url"] for row in self.visible):
             self.show_details(None)
 
@@ -934,7 +971,7 @@ class MainWindow(QMainWindow):
             title = QTableWidgetItem(("⊘ " if row["closed"] else "") + row["title"])
             if row["closed"]:  # taken down from a source that returns its whole list
                 title.setForeground(QColor(style.COLORS["muted"]))
-            return [row["applied_at"], title, row["company"], status, waiting, _score_item(row["score"])]
+            return [row["applied_at"], title, row["company"], status, waiting, _score_item(row)]
 
         _fill_table(self.applied_table, self.applied, values, selected)
         self.applied_tab.setText(f"My applications · {len(self.applied)}")
@@ -1089,21 +1126,30 @@ class MainWindow(QMainWindow):
             self.settings = replace(current, hide_gone=checked)
         self.render()
 
+    def toggle_other(self, checked: bool) -> None:
+        """Other levels: remembered in the settings, like Hide removed."""
+        current = settings.load()
+        if current is not None:
+            settings.save(replace(current, show_other=checked))
+            self.settings = replace(current, show_other=checked)
+        self.render()
+
     def toggle_description(self) -> None:
         self.description_open = not self.description_open
         self.d_description.setVisible(self.description_open)
         self.description_button.setText("Collapse" if self.description_open else "Show description")
 
     def refresh(self, manual: bool = False) -> None:
-        """One pass: new jobs, then scoring; manual (the user asked for it): a big scoring runs too."""
+        """One pass: new jobs into the list, then the AI reads them; manual (the user asked for it): a big reading
+        runs too."""
         if self.refreshing:  # one pass at a time: the timer may fire while a modal window is open
             return
         self.refreshing = True
         self.refresh_button.setEnabled(False)
         if self.refresh_action is not None:
             self.refresh_action.setEnabled(False)
-        self.load_rows()  # if the CV changed, old scores leave the list
-        self.scored_urls = set()
+        self.load_rows()  # if the rules changed, what was read under the old ones leaves the list
+        self.listed_urls = set()
         self.worker.start(manual)
 
     def on_progress(self, done: int, total: int) -> None:
@@ -1113,18 +1159,28 @@ class MainWindow(QMainWindow):
         if done == 0:
             self.started = self.clock()
         left = freshness.time_left_text(self.clock() - self.started, done, total) if done else ""
-        self.status_label.setText(f"Evaluated {done} of {total}" + (f" · {left}" if left else ""))
+        self.status_label.setText(f"The AI has read {done} of {total}" + (f" · {left}" if left else ""))
+
+    def on_listed(self, urls: list[str]) -> None:
+        """The program has put new jobs into the list (spec section 28.4): they show at once, before the AI reads
+        them."""
+        self.listed_urls.update(urls)
+        self.load_rows()
 
     def on_evaluated(self, row: dict) -> None:
-        if row["score"] < (self.settings or Settings()).min_score:
+        """The AI has read a job: its row gets the marks, and the open card with it."""
+        if row["score"] < (self.settings or Settings()).min_tags:
             return
-        self.rows.append(row)  # render() puts it in place according to the filters and order
+        same = next((index for index, old in enumerate(self.rows) if old["url"] == row["url"]), None)
+        if same is None:
+            self.rows.append(row)  # render() puts it in place according to the filters and order
+        else:
+            row = {**self.rows[same], **row}  # what only the list knows stays: since when the job is gone
+            self.rows[same] = row
         self.new_urls = db.unseen_urls()  # the job may have reached the database after the list was loaded
-        self.scored_urls.add(row["url"])
         self.render()
-
-    def notify_score(self) -> int:
-        return max(config.NOTIFY_SCORE, (self.settings or Settings()).min_score)
+        if self.current is not None and "status" not in self.current and self.current["url"] == row["url"]:
+            self.show_details(row)
 
     def on_finished(self) -> None:
         self.refreshing = False
@@ -1138,30 +1194,31 @@ class MainWindow(QMainWindow):
         if self.views.currentIndex() == 1:
             self.render_insights()  # the numbers changed while the tab was open
         # New = still unseen after the pass: jobs that were in the list when the window was hidden are seen
-        good = {row["url"] for row in self.rows if row["url"] in self.scored_urls and row["url"] in self.new_urls
-                and row["score"] >= self.notify_score()}
-        self.scored_urls = set()
+        good = {row["url"] for row in self.rows if row["url"] in self.listed_urls and row["url"] in self.new_urls
+                and row["evaluation"].get("group") == levels.MINE}
+        self.listed_urls = set()
         if good and self.tray is not None and not self.isActiveWindow():  # hidden, minimized or behind
             jobs = "job" if len(good) == 1 else "jobs"
             self.jobs_message, self.update_message, self.waiting_message = True, False, False
-            self.tray.showMessage("Job Finder", f"{len(good)} new {jobs} with a score of {self.notify_score()}+",
+            self.tray.showMessage("Job Finder", f"{len(good)} new {jobs} of your level",
                                   QSystemTrayIcon.Information, 10000)
         if self.worker.paused:
-            self.retry_timer.start()  # a full-screen game started during scoring: the rest comes later
+            self.retry_timer.start()  # a full-screen game started during the reading: the rest comes later
         if self.refresh_again:  # a new search was saved during the pass: start over at once
             self.refresh_again = False
             self.refresh(manual=True)
 
     def show_waiting(self, jobs: int) -> None:
-        """A big scoring that waits for the user: the Refresh button starts it (and a notification once)."""
+        """A big reading that waits for the user: the Refresh button starts it (and a notification once). The list
+        is there already: the AI only adds the marks."""
         minutes = max(1, round(jobs * config.SECONDS_PER_JOB / 60))
-        self.refresh_button.setText(f"Start scoring (about {minutes} min)" if jobs else "Refresh")
+        self.refresh_button.setText(f"Read the ads (about {minutes} min)" if jobs else "Refresh")
         if not jobs or jobs == self.notified_waiting:
             return
         self.notified_waiting = jobs
         if self.tray is not None and not self.isActiveWindow():
             self.jobs_message, self.update_message, self.waiting_message = False, False, True
-            self.tray.showMessage("Job Finder", f"{jobs} jobs need scoring (about {minutes} min). Click here to "
+            self.tray.showMessage("Job Finder", f"{jobs} ads for the AI to read (about {minutes} min). Click here to "
                                   "start.", QSystemTrayIcon.Information, 10000)
 
     def show_cv(self) -> None:

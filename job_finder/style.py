@@ -23,9 +23,10 @@ GAP = 12  # one spacing: from the window edges and between blocks
 # Marker colors in the detail lists: ✓ you have, ✕ missing, ! risks
 LIST_COLORS = {"have": "#4ade80", "missing": "#f87171", "risks": "#fbbf24"}
 
-# Verdict band colors: (background, text) — spec section 21.5
-VERDICT_COLORS = {"Apply": ("#14532d", "#4ade80"), "Maybe": ("#3a2f12", "#fcd34d"),
-                  "Not for you": ("#2d3039", "#9ca3af"),  # spec section 27; the names below: verdicts of 1.4–1.6
+# Band colors: (background, text). The groups by level (spec section 28): green = the user's level, blue = no
+# level named, grey = another level; the names below them: verdicts of 1.4–1.6 (spec section 21.5)
+VERDICT_COLORS = {"Your level": ("#14532d", "#4ade80"), "Level not named": ("#0c4a6e", "#7dd3fc"),
+                  "Another level": ("#2d3039", "#9ca3af"),
                   "Strong fit": ("#14532d", "#4ade80"), "Worth a try": ("#0c4a6e", "#7dd3fc"),
                   "Stretch": ("#3a2f12", "#fcd34d"), "Out of reach": ("#4c1d1d", "#fca5a5"),
                   "Other area": ("#2d3039", "#9ca3af")}

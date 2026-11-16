@@ -18,7 +18,7 @@ from helpers import AD_TEXT, model_answer, use_settings
 from job_finder import busy, config, db, grounding, llm, settings, settings_window, style, updates, worker
 from job_finder.__main__ import tell_running_instance
 from job_finder.sources import Job
-from job_finder.window import MainWindow, days_waiting, plural_days
+from job_finder.window import UNREAD_NOTE, MainWindow, days_waiting, plural_days
 
 
 @pytest.fixture(scope="session")
@@ -66,7 +66,7 @@ def titles(w):
 
 
 def test_evaluated_rows_sorted_and_filtered(window):
-    for r in [row("a", 6), row("b", 4), row("c", 9), row("d", 6, "2026-10-05")]:
+    for r in [row("a", 6), row("b", 0), row("c", 9), row("d", 6, "2026-10-05")]:  # b: no tag, not listed
         window.on_evaluated(r)
     assert titles(window) == ["Job c", "Job d", "Job a"]
 
@@ -177,7 +177,7 @@ def test_settings_button_reloads_and_refreshes_on_city_change(window, monkeypatc
     window.load_rows()
     refreshed = []
     monkeypatch.setattr(window, "refresh", lambda manual=False: refreshed.append(True))
-    new = replace(s, min_score=8)
+    new = replace(s, min_tags=2)
 
     class FakeDialog:  # "Save" in the Settings window writes the settings and closes it
         def __init__(self, current, parent):
@@ -192,7 +192,7 @@ def test_settings_button_reloads_and_refreshes_on_city_change(window, monkeypatc
 
     monkeypatch.setattr(settings_window, "SettingsDialog", FakeDialog)
     window.settings_button.click()
-    assert window.settings.min_score == 8 and refreshed == []  # a threshold: only the list is re-read
+    assert window.settings.min_tags == 2 and refreshed == []  # a threshold: only the list is re-read
     new = replace(new, city="Brno")
     window.settings_button.click()
     assert window.settings.city == "Brno" and refreshed == [True]  # where to search changed: a new search
@@ -205,7 +205,7 @@ def test_settings_open_while_scoring(window):
 
 
 def test_thresholds_come_from_settings(window):
-    use_settings(config.CV_PATH, min_score=8, stale_days=5, stale_job_days=10)
+    use_settings(config.CV_PATH, min_tags=8, stale_days=5, stale_job_days=10)
     window.load_rows()
     for r in [row("a", 7), row("b", 8, days_ago(11)), row("c", 9, days_ago(9))]:
         window.on_evaluated(r)
@@ -418,7 +418,8 @@ def test_english_window_texts(window):
     assert window.windowTitle() == "Job Finder"
     assert window.refresh_button.text() == "Refresh" and window.cv_button.text() == "My CV"
     headers = lambda table: [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]
-    assert headers(window.table) == ["Score", "Job", "Company", "Location", "Posted"]
+    assert headers(window.table) == ["Tags", "Job", "Company", "Location", "Posted"]
+    assert (window.other_button.text(), window.hide_gone_button.text()) == ("Other levels", "Hide removed")
     assert headers(window.applied_table) == ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
     assert [b.text() for b in (window.open_button, window.apply_button, window.hide_button,
                                window.unapply_button)] == ["Open job", "I applied", "Hide", "Back to found"]
@@ -605,9 +606,9 @@ def test_progress_shows_time_left(window, monkeypatch):
     monkeypatch.setattr(MainWindow, "clock", staticmethod(lambda: next(ticks)))
     window.on_progress(0, 213)
     window.on_progress(2, 213)
-    assert window.status_label.text() == "Evaluated 2 of 213"
+    assert window.status_label.text() == "The AI has read 2 of 213"
     window.on_progress(3, 213)
-    assert window.status_label.text() == "Evaluated 3 of 213 · ~35 min left"
+    assert window.status_label.text() == "The AI has read 3 of 213 · ~35 min left"
 
 
 def test_close_during_refresh_asks(window, monkeypatch):
@@ -815,42 +816,45 @@ def test_auto_refresh_skips_busy_and_running(tray_window, monkeypatch):
 
 
 def test_notification_for_new_good_jobs_when_window_inactive(tray_window, monkeypatch):
-    use_settings(config.CV_PATH)  # temporary CV from the fixture; threshold 5
+    use_settings(config.CV_PATH)  # temporary CV from the fixture; levels: junior
     messages = []
     monkeypatch.setattr(tray_window.tray, "showMessage", lambda *args: messages.append(args[1]))
-
-    def scored(url, score):
-        score_new(tray_window, url, score)
-
     tray_window.refresh()
-    scored("a", 8)
-    scored("b", 6)
+    list_new(tray_window, "a")
+    list_new(tray_window, "b", "Senior Python dev")  # another level: listed behind Other levels, not told about
     tray_window.on_finished()
-    assert messages == ["1 new job with a score of 7+"]
+    assert messages == ["1 new job of your level"]
     tray_window.refresh()
-    scored("c", 9)
+    list_new(tray_window, "c")
     monkeypatch.setattr(tray_window, "isActiveWindow", lambda: True)
     tray_window.on_finished()
     assert len(messages) == 1  # the window is in front: the list shows them
     monkeypatch.setattr(tray_window, "isActiveWindow", lambda: False)
     db.mark_all_seen()
     tray_window.refresh()
-    tray_window.on_evaluated(row("c", 9))  # scored again (e.g. after a settings change), but already seen
+    tray_window.on_listed(["c"])  # sorted again (e.g. after new rules), but already seen
     tray_window.on_finished()
     assert len(messages) == 1
     tray_window.refresh()
-    scored("e", 7)
-    scored("f", 10)
+    list_new(tray_window, "e")
+    list_new(tray_window, "f")
     tray_window.on_finished()
-    assert messages[-1] == "2 new jobs with a score of 7+"
+    assert messages[-1] == "2 new jobs of your level"
+    tray_window.refresh()
+    tray_window.on_evaluated(next(r for r in tray_window.rows if r["url"] == "e"))  # the AI reads it later
+    tray_window.on_finished()
+    assert len(messages) == 2  # told once, when it came into the list
 
 
-def score_new(window, url, score):
-    """A job that arrived during the current refresh and got its score."""
-    db.save_jobs(f"src-{url}", [Job(url=url, source=f"src-{url}", title=f"Job {url}", company="A", city="",
-                                    published=date.today().isoformat(), description="")])
-    db.save_evaluation(url, row(url, score)["evaluation"], worker.read_cv(settings.load())[1])
-    window.on_evaluated(row(url, score, date.today().isoformat()))
+def list_new(window, url, title="Junior Python dev"):
+    """A job that arrived during the current refresh: the program has put it into the list, nobody has read it."""
+    s = settings.load()
+    job = Job(url=url, source=f"src-{url}", title=title, company="A", city="",
+              published=date.today().isoformat(), description="Python.")
+    db.save_jobs(job.source, [job])
+    text, key = worker.read_cv(s)
+    db.save_evaluation(url, grounding.verdict(None, job, text, s), key + worker.UNREAD)
+    window.on_listed([url])
 
 
 def test_notification_ignores_jobs_seen_before_hiding(tray_window, monkeypatch):
@@ -859,10 +863,10 @@ def test_notification_ignores_jobs_seen_before_hiding(tray_window, monkeypatch):
     monkeypatch.setattr(tray_window.tray, "showMessage", lambda *args: messages.append(args[1]))
     tray_window.show()
     tray_window.refresh()
-    score_new(tray_window, "a", 8)  # it appears in the list while the window is open
+    list_new(tray_window, "a")  # it appears in the list while the window is open
     tray_window.close()  # hidden: what was in the list counts as seen
     tray_window.on_finished()
-    assert not [m for m in messages if "with a score of" in m]  # only the "keeps running in the tray" hint
+    assert not [m for m in messages if "of your level" in m]  # only the "keeps running in the tray" hint
 
 
 def test_second_launch_opens_the_running_window(tray_window, monkeypatch):
@@ -930,8 +934,8 @@ def test_tray_clicks(tray_window, monkeypatch):
     assert opened == [True]  # clicking the hint does not bring back the window just closed
     use_settings(config.CV_PATH)
     tray_window.refresh()
-    score_new(tray_window, "a", 9)
-    tray_window.on_finished()  # "1 new job with a score of 7+"
+    list_new(tray_window, "a")
+    tray_window.on_finished()  # "1 new job of your level"
     tray_window.tray.messageClicked.emit()
     assert opened == [True, True]
 
@@ -1257,7 +1261,7 @@ def test_saving_new_settings_restarts_the_scoring(window, monkeypatch):
 
 
 def test_a_new_cv_gives_new_verdicts_without_scoring_again(window, monkeypatch, tmp_path):
-    verdict_row("a", model_answer(10))  # the CV "Python developer" has the job's skills
+    verdict_row("a", model_answer())  # the CV "Python developer" has the job's skill
     window.load_rows()
     assert titles(window) == ["Junior Backend Developer"]
     other = tmp_path / "other.md"
@@ -1265,9 +1269,10 @@ def test_a_new_cv_gives_new_verdicts_without_scoring_again(window, monkeypatch, 
     saving_settings(monkeypatch, settings.store_cv(replace(settings.load(), cv_path=str(other)), "Senior SQL analyst"))
     monkeypatch.setattr(window, "refresh", lambda manual=False: pytest.fail("the model read only the ads"))
     window.settings_button.click()
-    # This CV has none of the skills: the job stays (skills don't decide the answer), its score falls
+    # This CV has no Python: the job stays in its place (the tags come from Settings), the requirement isn't met
     assert titles(window) == ["Junior Backend Developer"]
-    assert db.list_jobs(worker.read_cv(settings.load())[1], 1)[0]["evaluation"]["score"] == 7
+    evaluation = db.list_jobs(worker.read_cv(settings.load())[1], 1)[0]["evaluation"]
+    assert (evaluation["score"], evaluation["read"], evaluation["must"][0]["match"]) == (1, True, "no")
 
 
 def test_a_big_scoring_waits_for_a_click(tray_window, monkeypatch):
@@ -1277,8 +1282,8 @@ def test_a_big_scoring_waits_for_a_click(tray_window, monkeypatch):
     tray_window.refresh()
     tray_window.worker.waiting = 212  # e.g. after an update: every job needs a new score
     tray_window.on_finished()
-    assert tray_window.refresh_button.text() == "Start scoring (about 28 min)"
-    assert messages == ["212 jobs need scoring (about 28 min). Click here to start."]
+    assert tray_window.refresh_button.text() == "Read the ads (about 85 min)"
+    assert messages == ["212 ads for the AI to read (about 85 min). Click here to start."]
     monkeypatch.setattr(worker.Worker, "start", lambda self, manual=False: passes.append(manual))
     tray_window.tray.messageClicked.emit()
     assert passes == [True]
@@ -1305,15 +1310,15 @@ def test_the_first_start_after_the_setup_scores_right_away(app, tmp_path, monkey
 def test_saving_the_profile_recounts_the_verdicts(window, monkeypatch):
     s = use_settings(config.CV_PATH)  # English B2 only
     key = worker.read_cv(s)[1]
-    verdict_row("v", model_answer(6))  # the ad asks for German B2: a Maybe
+    verdict_row("v", model_answer(german=True))  # the ad asks for German B2: a mark
     window.load_rows()
     assert titles(window) == ["Junior Backend Developer"]
-    assert db.list_jobs(key, 1)[0]["evaluation"]["reason"] == "Requires German B2 · you: none — «German B2»"
+    assert db.list_jobs(key, 1)[0]["evaluation"]["marks"] == ["German B2"]
     saving_settings(monkeypatch, replace(s, languages={"English": "B2", "German": "B2"}))
     monkeypatch.setattr(window, "refresh", lambda manual=False: pytest.fail("the profile doesn't need the model"))
     window.settings_button.click()
     evaluation = db.list_jobs(key, 1)[0]["evaluation"]
-    assert (evaluation["verdict"], evaluation["score"]) == ("Apply", 10)  # recounted, without the model
+    assert (evaluation["marks"], evaluation["read"]) == ([], True)  # counted again, without the model
 
 
 def verdict_row(url, facts, title="Junior Backend Developer", description=AD_TEXT):
@@ -1330,8 +1335,7 @@ def verdict_row(url, facts, title="Junior Backend Developer", description=AD_TEX
 
 def test_a_long_skill_is_shortened_on_its_chip(window):
     long = "Mathematics (applied mathematics, numerical analysis, optimization, probability)"
-    use_settings(config.CV_PATH, min_score=1)
-    verdict_row("l", {**model_answer(10), "must_have": [{"skill": long, "quote": "Python"}]})
+    verdict_row("l", model_answer(must_have=[{"skill": long, "quote": "Python"}]))
     window.load_rows()
     window.table.selectRow(0)
     chip = window.v_must_chips[0]
@@ -1340,7 +1344,7 @@ def test_a_long_skill_is_shortened_on_its_chip(window):
 
 
 def test_the_description_keeps_its_layout_and_colours_technologies(window):
-    verdict_row("d", model_answer(10), description="## Requirements\n• Python\n• Docker\n\nWe build things.")
+    verdict_row("d", model_answer(), description="## Requirements\n• Python\n• Docker\n\nWe build things.")
     window.load_rows()
     window.table.selectRow(0)
     window.toggle_description()
@@ -1359,27 +1363,27 @@ def test_older_scores_keep_their_card(window):
 
 
 def test_card_shows_the_verdict_and_what_the_ad_asks(window):
-    facts = {**model_answer(10), "conditions": [{"kind": "citizenship", "quote": "Státní občanství ČR"}]}
+    facts = model_answer(conditions=[{"kind": "citizenship", "quote": "Státní občanství ČR"}])
     verdict_row("c", facts, description=AD_TEXT + " Státní občanství ČR.")
     window.load_rows()
     window.table.selectRow(0)
-    assert window.v_title.text() == "APPLY · 10/10"
-    assert window.v_reason.text() == "3 of 3 must-haves · ⚠ Requires Czech citizenship"
+    assert window.v_title.text() == "YOUR LEVEL · 1 TAG"  # the group and the user's tags in the ad
+    assert window.v_reason.text() == "Python"
     assert window.v_conditions_caption.text() == "WHAT THE AD ASKS"
-    mark, name, detail = window.v_conditions[0]
+    assert [label.text() for label in window.v_conditions[0]] == ["✓", "Level", "Junior: named in the title"]
+    mark, name, detail = window.v_conditions[1]
     assert (mark.text(), name.text(), detail.text()) == ("⚠", "Citizenship", "«Státní občanství ČR»")
     assert style.MATCH_COLORS["similar"] in mark.styleSheet()  # amber: a warning to check
 
 
-def test_card_says_why_a_job_is_a_maybe(window):
-    verdict_row("g", model_answer(6))
+def test_card_shows_a_strong_fact_with_the_ads_words(window):
+    verdict_row("g", model_answer(german=True))
     window.load_rows()
     window.table.selectRow(0)
-    assert (window.v_title.text(), window.v_reason.text()) == (
-        "MAYBE · 6/10", "Requires German B2 · you: none — «German B2»")
+    assert (window.v_title.text(), window.v_reason.text()) == ("YOUR LEVEL · 1 TAG", "Python")  # still in its place
     assert [(m.text(), n.text(), d.text()) for m, n, d in window.v_conditions] == [
-        ("✕", "Language", "German B2 · you: none — «German B2»")]
-    assert style.MATCH_COLORS["no"] in window.v_conditions[0][0].styleSheet()
+        ("✓", "Level", "Junior: named in the title"), ("✕", "Language", "German B2 · you: none — «German B2»")]
+    assert style.MATCH_COLORS["no"] in window.v_conditions[1][0].styleSheet()
 
 
 def test_older_verdicts_keep_their_conditions(window):
@@ -1399,3 +1403,72 @@ def test_older_verdicts_keep_their_conditions(window):
     assert window.v_conditions_caption.text() == "CONDITIONS"
     assert [(m.text(), n.text(), d.text()) for m, n, d in window.v_conditions] == [
         ("✓", "Degree", "Not asked"), ("✓", "Experience", "Not asked")]
+
+
+def sorted_row(url, title="Junior Python dev", source=None, description="Python."):
+    """A found job the program has put into the list and the model hasn't read (spec section 28.4)."""
+    s = settings.load() or use_settings(config.CV_PATH)
+    job = Job(url=url, source=source or f"src-{url}", title=title, company="ACME", city="Prague",
+              published=date.today().isoformat(), description=description)
+    db.save_jobs(job.source, [job])
+    text, key = worker.read_cv(s)
+    db.save_evaluation(url, grounding.verdict(None, job, text, s), key + worker.UNREAD)
+    db.mark_all_seen()
+    return job
+
+
+def test_the_list_shows_tags_and_puts_the_users_level_first(window):
+    use_settings(config.CV_PATH, skills=["Python", "SQL", "Git"])
+    sorted_row("few")
+    sorted_row("many", "Python dev", source="junior.guru", description="Python, SQL, Git.")  # no level in the title
+    sorted_row("more", "Junior SQL dev", description="Python and SQL.")
+    window.load_rows()
+    assert titles(window) == ["Junior SQL dev", "Junior Python dev", "Python dev"]  # the level, then the tags
+    assert [window.table.item(i, 0).text() for i in range(3)] == ["2", "1", "3"]
+    colors = [window.table.item(i, 0).foreground().color().name() for i in range(3)]
+    assert colors == [style.VERDICT_COLORS["Your level"][1]] * 2 + [style.VERDICT_COLORS["Level not named"][1]]
+
+
+def test_other_levels_wait_behind_their_button(window):
+    use_settings(config.CV_PATH)
+    sorted_row("mine")
+    sorted_row("senior", "Senior Python dev")
+    sorted_row("general", "Python dev")  # its source is no board for beginners, the profile is a beginner's
+    window.load_rows()
+    assert titles(window) == ["Junior Python dev"] and window.other_button.text() == "Other levels · 2"
+    assert window.shown_label.isHidden()  # no filter hides anything: the group is just not asked for
+    assert window.found_tab.text() == "Found · 1"
+    window.other_button.click()
+    assert titles(window)[0] == "Junior Python dev" and set(titles(window)[1:]) == {"Senior Python dev", "Python dev"}
+    assert settings.load().show_other  # remembered, like Hide removed
+    assert window.table.item(1, 0).foreground().color().name() == style.VERDICT_COLORS["Another level"][1]
+    window.load_rows()
+    assert window.other_button.isChecked() and len(titles(window)) == 3
+    window.other_button.click()
+    assert titles(window) == ["Junior Python dev"] and not settings.load().show_other
+
+
+def test_a_job_the_ai_reads_gets_its_card_in_place(window):
+    use_settings(config.CV_PATH)
+    job = sorted_row("a", description=AD_TEXT)
+    window.load_rows()
+    window.table.selectRow(0)
+    assert window.v_title.text() == "YOUR LEVEL · 1 TAG" and window.v_about.text() == UNREAD_NOTE
+    assert window.v_must_caption.isHidden() and window.v_nice_caption.isHidden()  # nothing to list yet
+    s = settings.load()
+    read = grounding.verdict(model_answer(german=True), job, worker.read_cv(s)[0], s)
+    window.on_evaluated(db.make_row(job, read, date.today().isoformat()))
+    assert titles(window) == ["Junior Python dev"]  # the same row, not one more
+    assert window.current["evaluation"]["marks"] == ["German B2"]  # the open card follows
+    assert window.v_about.text() == "A job." and not window.v_must_caption.isHidden()
+    assert [n.text() for _, n, _ in window.v_conditions] == ["Level", "Language"]
+
+
+def test_a_tag_the_ai_found_is_shown_with_the_ads_words(window):
+    use_settings(config.CV_PATH, skills=["Python", "Git"])
+    facts = model_answer(must_have=[{"skill": "Git (version control)", "quote": "Správa zdrojového kódu"}])
+    verdict_row("t", facts, description="Python. Správa zdrojového kódu.")
+    window.load_rows()
+    window.table.selectRow(0)
+    assert window.v_title.text() == "YOUR LEVEL · 2 TAGS"
+    assert window.v_reason.text() == "Python · Git\nFound by the AI: Git — «Správa zdrojového kódu»"

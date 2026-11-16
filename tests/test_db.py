@@ -402,3 +402,18 @@ def test_the_sites_level_is_kept_and_an_old_database_gets_the_column(tmp_path, m
     monkeypatch.setattr(config, "DB_PATH", old)
     db.init()
     assert [(j.url, j.level) for j in db.pending_jobs("k")] == [("a", "")]  # no level known: an empty one
+
+
+def test_the_list_takes_what_the_model_read_and_what_is_only_sorted():
+    db.save_jobs("Jobicy", [job("read"), job("sorted"), job("before")])
+    db.save_evaluation("read", evaluation(3) | {"rank": 2}, "k")
+    db.save_evaluation("sorted", evaluation(2), "k:unread")
+    db.save_evaluation("before", evaluation(9), "older rules")
+    rows = db.list_jobs(("k", "k:unread"), 1)
+    assert [(row["url"], row["rank"]) for row in rows] == [("read", 2), ("sorted", 0)]  # no rank saved: 0
+    assert [row["url"] for row in db.list_jobs("k", 1)] == ["read"]  # one key, as before
+    assert urls(db.pending_jobs(("k", "k:unread"))) == ["before"]  # under neither key: to be sorted
+    assert set(urls(db.pending_jobs("k"))) == {"sorted", "before"}
+    assert [(j.url, e["score"]) for j, e in db.unread_jobs("k:unread")] == [("sorted", 2)]
+    db.hide("sorted")
+    assert db.unread_jobs("k:unread") == []  # a hidden job is not read

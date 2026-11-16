@@ -121,19 +121,38 @@ def save_jobs(source: str, jobs: list[Job], today: str | None = None, fetched: b
                      (today if fetched else "2000-01-01", source))
 
 
-def pending_jobs(cv_hash: str, gone_days: int = 0, today: str | None = None) -> list[Job]:
-    """Active, not hidden jobs with no application and no evaluation under the current key, newest first. With
-    gone_days, also jobs gone in the last gone_days days: they are still shown and need a score under the new key."""
+def _keys(cv_hash: str | tuple[str, ...]) -> tuple[tuple[str, ...], str]:
+    """One key or several, and the "?, ?" placeholders for them."""
+    keys = (cv_hash,) if isinstance(cv_hash, str) else tuple(cv_hash)
+    return keys, ", ".join("?" * len(keys))
+
+
+def pending_jobs(cv_hash: str | tuple[str, ...], gone_days: int = 0, today: str | None = None) -> list[Job]:
+    """Active, not hidden jobs with no application and no evaluation under the current key (or any of several keys),
+    newest first. With gone_days, also jobs gone in the last gone_days days: they are still shown and need a place
+    under the new key."""
     since = (date.fromisoformat(today) if today else date.today()) - timedelta(days=gone_days)
+    keys, marks = _keys(cv_hash)
     with _connect() as conn:
         rows = conn.execute(
             f"""SELECT {JOB_FIELDS} FROM jobs
                 WHERE (active = 1 OR (? > 0 AND gone_at >= ?)) AND hidden = 0 AND status IS NULL
-                  AND (cv_hash IS NULL OR cv_hash != ?)
+                  AND (cv_hash IS NULL OR cv_hash NOT IN ({marks}))
                 ORDER BY published DESC""",
-            (gone_days, since.isoformat(), cv_hash),
+            (gone_days, since.isoformat(), *keys),
         ).fetchall()
     return [Job(**dict(row)) for row in rows]
+
+
+def unread_jobs(cv_hash: str) -> list[tuple[Job, dict]]:
+    """Active, not hidden jobs with no application saved under this key, with their evaluations: what the program
+    has sorted and the model hasn't read yet (spec section 28.4)."""
+    with _connect() as conn:
+        rows = conn.execute(
+            f"""SELECT {JOB_FIELDS}, evaluation FROM jobs
+                WHERE active = 1 AND hidden = 0 AND status IS NULL AND cv_hash = ? AND evaluation IS NOT NULL""",
+            (cv_hash,)).fetchall()
+    return [(Job(*tuple(row)[:JOB_COUNT]), json.loads(row["evaluation"])) for row in rows]
 
 
 def save_evaluation(url: str, evaluation: dict, cv_hash: str) -> None:
@@ -244,23 +263,28 @@ def evaluations(cv_hash: str) -> list[dict]:
 
 
 def make_row(job: Job, evaluation: dict, first_seen: str = "") -> dict:
-    """A row for the window: job fields without the description, the score and the model's analysis."""
+    """A row for the window: job fields without the description, the score (the number of the user's tags), the
+    group's rank (0 for a score of an older version) and the whole analysis."""
     row = asdict(job)
     del row["description"]
-    return {**row, "score": evaluation["score"], "evaluation": evaluation, "first_seen": first_seen}
+    return {**row, "score": evaluation["score"], "rank": evaluation.get("rank", 0), "evaluation": evaluation,
+            "first_seen": first_seen}
 
 
-def list_jobs(cv_hash: str, min_score: int, gone_days: int = 0, today: str | None = None) -> list[dict]:
-    """Jobs for the window: scored under the current CV at or above the threshold, best first. With gone_days,
-    also jobs their source stopped listing in the last gone_days days (gone_at says since when)."""
+def list_jobs(cv_hash: str | tuple[str, ...], min_score: int, gone_days: int = 0,
+              today: str | None = None) -> list[dict]:
+    """Jobs for the window: saved under the current key (or any of several: read by the model or only sorted) at or
+    above the threshold, best first. With gone_days, also jobs their source stopped listing in the last gone_days
+    days (gone_at says since when)."""
     since = (date.fromisoformat(today) if today else date.today()) - timedelta(days=gone_days)
+    keys, marks = _keys(cv_hash)
     with _connect() as conn:
         rows = conn.execute(
             f"""SELECT {JOB_FIELDS}, evaluation, first_seen, active, gone_at FROM jobs
                 WHERE (active = 1 OR (? > 0 AND gone_at >= ?)) AND hidden = 0 AND status IS NULL
-                  AND cv_hash = ? AND score >= ?
+                  AND cv_hash IN ({marks}) AND score >= ?
                 ORDER BY score DESC, published DESC""",
-            (gone_days, since.isoformat(), cv_hash, min_score),
+            (gone_days, since.isoformat(), *keys, min_score),
         ).fetchall()
         # A gone job that is listed again under another link (a repost, or another site) is not shown twice
         listed = {same_job_key(r["company"], r["title"]) for r in conn.execute(

@@ -74,7 +74,8 @@ class Settings:
     areas: list[str] = field(default_factory=list)  # of AREAS: the kinds of work wanted
     model: str = ""  # the AI model; "" = the one that fits the graphics card (hardware.default_model)
     hide_gone: bool = False  # the list hides jobs their site no longer lists (the Hide removed button)
-    min_score: int = 5
+    show_other: bool = False  # the list also shows the jobs of other levels (the Other levels button)
+    min_tags: int = 1  # a job is listed when the ad mentions this many of the skills or more
     stale_days: int = 14
     stale_job_days: int = 21
     cv_stamp: str = ""  # the chosen CV file (path, time, size) when its text was last copied; "missing" if gone

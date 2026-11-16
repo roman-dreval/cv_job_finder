@@ -29,19 +29,12 @@ def write_pdf(path: Path, text: str) -> None:
 AD_TEXT = "Python. German B2."  # a job description model_answer's quotes are taken from
 
 
-def model_answer(score: int) -> dict:
-    """The model's answer about a job that the program turns into this score (spec section 27.3), for a profile like
-    use_settings's (Backend, junior, English B2, the CV "Python developer"): skills without technologies, so only
-    the quote "Python" must be in the job's title or description; the program finds "developer N" in the CV and not
-    "missing N". A Maybe asks for German, quoting "German B2" (in AD_TEXT)."""
-    def skills(yes, no):
-        return [{"skill": f"developer {i}" if i < yes else f"missing {i}", "quote": "Python"} for i in range(yes + no)]
-
-    german = [{"language": "German", "quote": "German B2", "level": "B2", "required": True}]
-    answer = {"work": {"about": "A job.", "quote": "Python", "types": ["Backend"]}, "languages": [],
-              "conditions": [], "must_have": skills(3, 0), "nice_to_have": []}
-    # The same score also when the title adds one more must-have the CV has ("Python dev": spec section 23)
-    shapes = {10: dict(), 9: dict(must_have=skills(3, 1)), 8: dict(must_have=skills(1, 3)),
-              7: dict(must_have=skills(0, 6)), 6: dict(languages=german), 5: dict(must_have=skills(0, 4), languages=german),
-              2: dict(work={"about": "Teaches Python to children.", "quote": "Python", "types": ["Teaching"]})}
-    return {**answer, **shapes[score]}
+def model_answer(german: bool = False, **overrides) -> dict:
+    """What the model reads out of a job whose description is AD_TEXT (every quote is taken from it), for a profile
+    like use_settings's (Backend, junior, English B2, the CV "Python developer"): Backend work that requires Python.
+    german: the ad also requires German B2, which the profile doesn't have, so the job gets a mark (spec section
+    28.3)."""
+    answer = {"work": {"about": "A job.", "quote": "Python", "types": ["Backend"]},
+              "languages": [{"language": "German", "quote": "German B2", "level": "B2", "required": True}] * german,
+              "conditions": [], "must_have": [{"skill": "Python", "quote": "Python"}], "nice_to_have": []}
+    return {**answer, **overrides}

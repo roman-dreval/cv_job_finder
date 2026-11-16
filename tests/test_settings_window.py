@@ -197,13 +197,13 @@ def test_saving_asks_nothing_even_for_a_new_cv(app, cv, monkeypatch, tmp_path):
 
 
 def test_save_keeps_hidden_thresholds(app, cv):
-    dialog = SettingsDialog(use_settings(cv, min_score=7, stale_days=10, stale_job_days=30))
+    dialog = SettingsDialog(use_settings(cv, min_tags=7, stale_days=10, stale_job_days=30))
     add_skill(dialog.form, "SQL")
     dialog.save_button.click()
     s = settings.load()
-    assert (s.min_score, s.stale_days, s.stale_job_days) == (7, 10, 30)
+    assert (s.min_tags, s.stale_days, s.stale_job_days) == (7, 10, 30)
     wizard = Wizard(Settings())
-    assert (wizard.values().min_score, wizard.values().stale_days, wizard.values().stale_job_days) == (5, 14, 21)
+    assert (wizard.values().min_tags, wizard.values().stale_days, wizard.values().stale_job_days) == (1, 14, 21)
 
 
 def test_picking_a_cv_again_asks_before_replacing_skills(app, cv, tmp_path, monkeypatch):
