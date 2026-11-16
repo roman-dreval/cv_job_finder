@@ -368,3 +368,10 @@ def test_source_label_names_the_site_behind_junior_guru():
     assert label("junior.guru", "https://junior.guru/jobs/d66feb3/") == "junior.guru"  # its own job page
     assert label("junior.guru", "") == "junior.guru"
     assert label("Himalayas", "https://himalayas.app/jobs/1") == "Himalayas"
+
+
+def test_himalayas_gives_the_level_of_each_job():
+    item = HIMALAYAS["jobs"][0]
+    jobs = sources.parse_himalayas({"jobs": [item | {"seniority": ["Entry-level", "Mid-level"]},
+                                             item | {"seniority": None}]})
+    assert [job.level for job in jobs] == ["Entry-level, Mid-level", ""]

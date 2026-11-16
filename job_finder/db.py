@@ -28,12 +28,14 @@ CREATE TABLE IF NOT EXISTS jobs (
     seen        INTEGER NOT NULL DEFAULT 0, -- 0: appeared after the window was last closed (new)
     first_seen  TEXT,               -- YYYY-MM-DD when the app first saw this job (or its twin)
     salary      TEXT,               -- "$2,000–3,000 / month" when the site gives one
-    gone_at     TEXT                -- YYYY-MM-DD when the source stopped listing it (NULL while listed)
+    gone_at     TEXT,               -- YYYY-MM-DD when the source stopped listing it (NULL while listed)
+    level       TEXT                -- the level the site itself gives the job ("Entry-level"), '' or NULL if none
 )
 """
 
 # Same order as the Job fields
-JOB_FIELDS = "url, source, title, company, city, published, description, salary"
+JOB_FIELDS = "url, source, title, company, city, published, description, salary, level"
+JOB_COUNT = len(JOB_FIELDS.split(","))  # a row starts with this many job fields
 
 STATUSES = ("applied", "accepted", "rejected")  # waiting, accepted, rejected
 
@@ -56,7 +58,7 @@ def init() -> None:
         conn.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
         # A database created before the newer columns: add the missing ones, jobs and evaluations are kept
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
-        for column in ("status", "applied_at", "notes", "salary"):
+        for column in ("status", "applied_at", "notes", "salary", "level"):
             if column not in columns:
                 conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} TEXT")
         if "seen" not in columns:
@@ -104,12 +106,13 @@ def save_jobs(source: str, jobs: list[Job], today: str | None = None, fetched: b
         conn.execute("UPDATE jobs SET active = 0 WHERE source = ?", (source,))
         conn.executemany(
             f"""INSERT INTO jobs ({JOB_FIELDS}, first_seen)
-                VALUES (:url, :source, :title, :company, :city, :published, :description, :salary, :first_seen)
+                VALUES (:url, :source, :title, :company, :city, :published, :description, :salary, :level,
+                        :first_seen)
                 ON CONFLICT(url) DO UPDATE SET
                     source = excluded.source, title = excluded.title, company = excluded.company,
                     city = excluded.city, published = excluded.published,
-                    description = excluded.description, salary = excluded.salary, active = 1,
-                    gone_at = NULL""",
+                    description = excluded.description, salary = excluded.salary, level = excluded.level,
+                    active = 1, gone_at = NULL""",
             [{**asdict(job), "first_seen": today if job.source in config.NO_TWIN_SOURCES
               else earliest.get(same_job_key(job.company, job.title), today)}
              for job in jobs],
@@ -146,7 +149,7 @@ def scored_jobs(cv_hash: str) -> list[tuple[Job, dict]]:
     with _connect() as conn:
         rows = conn.execute(f"SELECT {JOB_FIELDS}, evaluation FROM jobs WHERE cv_hash = ? AND evaluation IS NOT NULL",
                             (cv_hash,)).fetchall()
-    return [(Job(*tuple(row)[:8]), json.loads(row["evaluation"])) for row in rows]
+    return [(Job(*tuple(row)[:JOB_COUNT]), json.loads(row["evaluation"])) for row in rows]
 
 
 def save_evaluations(evaluations: list[tuple[str, dict]], cv_hash: str) -> None:
@@ -262,7 +265,7 @@ def list_jobs(cv_hash: str, min_score: int, gone_days: int = 0, today: str | Non
         # A gone job that is listed again under another link (a repost, or another site) is not shown twice
         listed = {same_job_key(r["company"], r["title"]) for r in conn.execute(
             "SELECT company, title FROM jobs WHERE active = 1")}
-    return [{**make_row(Job(*tuple(row)[:8]), json.loads(row["evaluation"]), row["first_seen"] or ""),
+    return [{**make_row(Job(*tuple(row)[:JOB_COUNT]), json.loads(row["evaluation"]), row["first_seen"] or ""),
              "gone_at": "" if row["active"] else row["gone_at"] or ""}
             for row in rows
             if row["active"] or row["source"] in config.NO_TWIN_SOURCES
@@ -280,7 +283,7 @@ def list_applied() -> list[dict]:
         listed = {same_job_key(r["company"], r["title"])
                   for r in conn.execute("SELECT company, title FROM jobs WHERE active = 1")}
     return [
-        {**make_row(Job(*tuple(row)[:8]), json.loads(row["evaluation"]), row["first_seen"] or ""),
+        {**make_row(Job(*tuple(row)[:JOB_COUNT]), json.loads(row["evaluation"]), row["first_seen"] or ""),
          "status": row["status"], "applied_at": row["applied_at"], "notes": row["notes"] or "",
          # Only sources that return their whole list tell honestly that a job was taken down
          "closed": (not row["active"] and row["source"] in config.FULL_LIST_SOURCES

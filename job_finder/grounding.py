@@ -106,6 +106,16 @@ def technologies(text: str) -> set[str]:
     return set(settings.detect_skills(_base_forms(text)))
 
 
+def tags(job: Job, skill_list: list[str]) -> list[str]:
+    """The user's skills an ad mentions (spec section 28.2), in their order: a dictionary skill by its spellings and
+    Czech forms ("k8s", "v Pythonu"), any other as a whole word. Only these skills are looked for: the whole
+    dictionary over every ad is slow."""
+    text = _base_forms(f"{job.title}\n{job.description}")
+    return [skill for skill in skill_list
+            if (settings.skill_pattern(skill) if skill in insights.REQUIREMENTS
+                else re.compile(rf"(?<!\w){re.escape(skill)}(?!\w)", re.IGNORECASE)).search(text)]
+
+
 def spans(text: str) -> list[tuple[int, int, str]]:
     """Where the dictionary's technologies are written in a text, also in Czech forms: (start, end, name) in
     order, without overlaps (for colouring the ad in the card)."""

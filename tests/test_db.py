@@ -382,3 +382,23 @@ def test_recently_gone_jobs_are_scored_again():
     assert set(urls(db.pending_jobs("new", gone_days=7, today="2026-10-12"))) == {"a", "old"}
     assert urls(db.pending_jobs("new")) == ["old"]  # without gone_days: listed jobs only
     assert urls(db.pending_jobs("new", gone_days=7, today="2026-10-30")) == ["old"]  # gone over a week ago
+
+
+def test_the_sites_level_is_kept_and_an_old_database_gets_the_column(tmp_path, monkeypatch):
+    db.save_jobs("Himalayas", [Job(url="h", source="Himalayas", title="Dev", company="ACME", city="Remote",
+                                   published="2026-10-01", description="", level="Entry-level")])
+    assert [j.level for j in db.pending_jobs("k")] == ["Entry-level"]
+    old = tmp_path / "old.db"
+    conn = sqlite3.connect(old)
+    conn.execute("""CREATE TABLE jobs (url TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
+        company TEXT NOT NULL, city TEXT NOT NULL, published TEXT NOT NULL, description TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0, score INTEGER, evaluation TEXT,
+        cv_hash TEXT, status TEXT, applied_at TEXT, notes TEXT, seen INTEGER NOT NULL DEFAULT 0, first_seen TEXT,
+        salary TEXT, gone_at TEXT)""")  # a database of 1.6: no level column
+    conn.execute("INSERT INTO jobs (url, source, title, company, city, published, description) VALUES "
+                 "('a', 'Jobicy', 'Job a', 'ACME', 'Praha', '2026-10-01', 'Python')")
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(config, "DB_PATH", old)
+    db.init()
+    assert [(j.url, j.level) for j in db.pending_jobs("k")] == [("a", "")]  # no level known: an empty one

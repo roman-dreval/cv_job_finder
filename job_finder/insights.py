@@ -59,7 +59,7 @@ REQUIREMENTS = {
     "Kubernetes": [r"kubernetes", r"k8s", r"helm", r"openshift"],
     "Linux": [r"linux", r"bash", r"shell", r"unix", r"ubuntu", r"debian"],
     "CI/CD": [r"ci/cd", r"ci", r"continuous integration", r"github actions", r"gitlab ci", r"jenkins"],
-    "Git": [r"git", r"version control"],
+    "Git": [r"git", r"version control", r"verzi?ov\w*"],  # Czech and Slovak: "verzovací nástroje", "verziovanie"
     "AWS": [r"aws", r"amazon web services", r"lambda", r"ec2", r"s3"],
     "Azure": [r"azure"],
     "GCP": [r"gcp", r"google cloud"],
@@ -67,7 +67,8 @@ REQUIREMENTS = {
     "Terraform/IaC": [r"terraform", r"ansible", r"pulumi", r"infrastructure as code", r"iac"],
     "Virtualization": [r"kvm", r"qemu", r"openstack", r"vmware", r"virtuali[sz]ation"],
     "Monitoring": [r"monitoring", r"observability", r"prometheus", r"grafana", r"logging"],
-    "Networking": [r"networking", r"networks?", r"tcp/ip", r"dns"],
+    # Czech and Slovak: "počítačové sítě", "síťových protokolů", "sieťovania"
+    "Networking": [r"networking", r"networks?", r"tcp/ip", r"dns", r"sí[tť]\w*", r"sie[tť]\w*"],
     "Security": [r"security", r"cybersecurity", r"owasp", r"penetration testing"],
     "Distributed systems": [r"distributed systems?", r"scalab\w*", r"high[- ]load"],
     "Microservices": [r"microservices?"],
@@ -84,7 +85,7 @@ REQUIREMENTS = {
     # Practices
     # "A/B testing" is analytics and "penetration testing" is security, not software testing
     "Testing": [r"(?<!a/b )(?<!penetration )testing", r"(?<!a/b )tests?", r"pytest", r"test automation", r"qa",
-                r"selenium", r"playwright", r"tdd"],
+                r"selenium", r"playwright", r"tdd", r"testov\w*"],  # Czech and Slovak: "testování", "testovanie"
     "Agile/Scrum": [r"agile", r"scrum", r"kanban"],
     "Jira/Confluence": [r"jira", r"confluence"],
     "OOP/design patterns": [r"oop", r"object-oriented", r"design patterns"],

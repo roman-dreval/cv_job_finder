@@ -37,6 +37,7 @@ class Job:
     published: str  # YYYY-MM-DD
     description: str  # plain text
     salary: str = ""  # "$2,000–3,000 / month" when the site gives one
+    level: str = ""  # the level the site itself gives the job ("Entry-level, Mid-level"), "" when it gives none
 
     def __post_init__(self):
         # API answers contain nulls: one such record must not break deduplication and saving to the database
@@ -159,6 +160,7 @@ def parse_himalayas(data: dict) -> list[Job]:
             city=city, published=published, description=html_to_text(item.get("description")),
             salary=salary_text(item.get("minSalary"), item.get("maxSalary"), item.get("currency"),
                                item.get("salaryPeriod")),
+            level=", ".join(map(str, item.get("seniority") or [])),
         ))
     return jobs
 

@@ -64,6 +64,10 @@ GONE_DAYS = 7
 # Titles there are profession classes ("Vývojáři softwaru"): the same company and title can be a different job
 NO_TWIN_SOURCES = ("Úřad práce",)
 
+# Boards that list jobs open to beginners: a job there that names no level stays in a beginner's list. On any other
+# board an ad that doesn't say "junior" is written for experienced people (spec section 28.1)
+JUNIOR_BOARDS = ("junior.guru",)
+
 # LM Studio
 LMS_HOME = Path.home() / ".lmstudio"
 LMS_EXE = LMS_HOME / "bin" / "lms.exe"

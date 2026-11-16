@@ -6,7 +6,7 @@ from datetime import date
 
 from PySide6.QtCore import QObject, Signal
 
-from job_finder import busy, config, db, freshness, grounding, llm, lmstudio, settings, skills, sources
+from job_finder import busy, config, db, freshness, grounding, llm, lmstudio, settings, sources
 from job_finder.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ class Worker(QObject):
             return _join("No skills in Settings, evaluation skipped", notes)
         today = date.today()
         todo = [job for job in db.pending_jobs(cv_hash, config.GONE_DAYS)
-                if skills.matches(job, skill_list) and not too_old(job, today)]
+                if grounding.tags(job, skill_list) and not too_old(job, today)]
         log.info("To evaluate: %d", len(todo))
 
         if todo and not lmstudio.everything_ready(llm.model_name(s)):

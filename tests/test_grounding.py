@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from job_finder import grounding
 from job_finder.settings import Settings
 from job_finder.sources import Job
@@ -297,3 +299,36 @@ def test_an_ad_asking_for_students_is_no_degree_warning():
     r = verdict(answer(conditions=[{"kind": "education", "quote": line}]), with_text(line + "."),
                 s=replace(S, education="none"))
     assert asks(r)[1:] == [("education", "warn")]
+
+
+def ad(title, description=""):
+    return Job(url="u", source="s", title=title, company="c", city="", published="2026-10-01",
+               description=description)
+
+
+def test_tags_are_the_users_skills_the_ad_mentions():
+    skill_list = ["Git", "SQL", "Python"]
+    assert grounding.tags(ad("Junior PYTHON developer", "Znalost T-SQL"), skill_list) == ["SQL", "Python"]
+    assert grounding.tags(ad("DevOps", "GitLab CI, MySQL"), skill_list) == []  # GitLab is not Git, MySQL not SQL
+    assert grounding.tags(ad("Python developer"), []) == []
+
+
+def test_tags_know_dictionary_spellings_and_custom_skills():
+    job = ad("Backend", "REST API on Node.js with 1C integration, k8s")
+    assert grounding.tags(job, ["Node.js", "REST API", "1C", "Kubernetes", "Go"]) == [
+        "Node.js", "REST API", "1C", "Kubernetes"]
+
+
+def test_tags_know_czech_and_slovak_words():
+    job = ad("Tester", "Programování v Pythonu, zkušenost s verzovacími nástroji a automatizovaným testováním, "
+                       "základní znalost síťových protokolů. Základy sieťovania, databáze.")
+    assert grounding.tags(job, ["Python", "Git", "Testing", "Networking", "SQL", "Docker"]) == [
+        "Python", "Git", "Testing", "Networking", "SQL"]
+
+
+def test_tags_look_only_for_the_users_skills(monkeypatch):
+    # Running the whole dictionary over every description froze Save and slowed every refresh
+    monkeypatch.setattr(grounding.insights, "find", lambda text: pytest.fail("the whole dictionary was run"))
+    monkeypatch.setattr(grounding.settings, "detect_skills", lambda text: pytest.fail("the whole dictionary was run"))
+    assert grounding.tags(ad("Backend", "We use k8s and Python"), ["Kubernetes"]) == ["Kubernetes"]
+    assert grounding.tags(ad("Backend", "Java only"), ["Python", "1C"]) == []
