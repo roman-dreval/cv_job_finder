@@ -5,13 +5,14 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSplitter,
-    QSizePolicy, QStackedWidget, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QSizePolicy, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QSystemTrayIcon, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from job_finder import (busy, config, db, description, freshness, grounding, insights, levels, llm, settings,
@@ -33,6 +34,9 @@ ASK_NAMES = {"language": "Language", "experience": "Experience", "seniority": "L
              "stack": "Stack"}
 UNREAD_NOTE = "The AI hasn't read this ad yet: what it asks for will appear here and as marks in the list."
 MARKS_ROLE = Qt.UserRole  # a title cell keeps its job's marks under this role
+ROW_HEIGHT = 34  # a row of the lists
+MARKED_ROW_HEIGHT = 48  # a found job with marks: its title, and the marks on a second line (the author's variant 2)
+MARKS_GAP = 2  # between the title and its marks
 CHIP_CHARS = 40  # a longer skill (the model sometimes explains it) is shortened on its chip, whole in the tooltip
 COUNTED_HELP = ("How the score is counted: a must-have counts 2, a nice-to-have 1; you get the whole of it for ✓, "
                 "70 % for ≈ (a similar skill) and nothing for ✕. Score = 1 + 9 × the share you get. A blocker, "
@@ -115,7 +119,7 @@ def _make_table(columns: list[str], center: int) -> QTableWidget:
     table.setSelectionMode(QAbstractItemView.SingleSelection)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.verticalHeader().hide()
-    table.verticalHeader().setDefaultSectionSize(34)
+    table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
     table.setShowGrid(False)
     table.setAlternatingRowColors(True)
     header = table.horizontalHeader()
@@ -153,6 +157,48 @@ def _fill_table(table: QTableWidget, rows: list[dict], values, selected_url: str
         if row["url"] == selected_url:
             table.selectRow(i)
     table.blockSignals(False)
+
+
+def marks_text(marks: list[str]) -> str:
+    """A job's marks on one line: "⚠ German B2 · Bachelor's"."""
+    return "⚠ " + " · ".join(marks)
+
+
+class MarksDelegate(QStyledItemDelegate):
+    """The title cell of a found job with marks (spec section 28.3): the title, and under it the ad's strong facts in
+    amber. Its row is MARKED_ROW_HEIGHT high (render sets it); a cell without marks is drawn as usual."""
+
+    def paint(self, painter, option, index) -> None:
+        marks = index.data(MARKS_ROLE)
+        if not marks:
+            super().paint(painter, option, index)
+            return
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        widget = opt.widget
+        ui = widget.style() if widget is not None else QApplication.style()
+        # Where the usual cell puts its text: the style sheet's padding and the style's own margin
+        margin = ui.pixelMetric(QStyle.PM_FocusFrameHMargin, None, widget) + 1
+        area = ui.subElementRect(QStyle.SE_ItemViewItemText, opt, widget).adjusted(margin, 0, -margin, 0)
+        title, opt.text = opt.text, ""
+        ui.drawControl(QStyle.CE_ItemViewItem, opt, painter, widget)  # the background and the selection
+        small = QFont(opt.font)
+        small.setBold(False)
+        small.setPointSizeF(opt.font.pointSizeF() - 1)
+        big, little = QFontMetrics(opt.font), QFontMetrics(small)
+        top = opt.rect.top() + (opt.rect.height() - big.height() - MARKS_GAP - little.height()) // 2
+        foreground = index.data(Qt.ForegroundRole)  # muted for an old or a gone job; selected: the usual colour
+        selected = bool(opt.state & QStyle.State_Selected)
+        painter.save()
+        painter.setFont(opt.font)
+        painter.setPen(QColor(style.COLORS["text"]) if selected or foreground is None else foreground.color())
+        painter.drawText(QRect(area.left(), top, area.width(), big.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                         big.elidedText(title, Qt.ElideRight, area.width()))
+        painter.setFont(small)
+        painter.setPen(QColor(style.LIST_COLORS["risks"]))
+        painter.drawText(QRect(area.left(), top + big.height() + MARKS_GAP, area.width(), little.height()),
+                         Qt.AlignLeft | Qt.AlignVCenter, little.elidedText(marks_text(marks), Qt.ElideRight, area.width()))
+        painter.restore()
 
 
 def days_waiting(applied_at: str, today: date) -> int:
@@ -277,6 +323,8 @@ class MainWindow(QMainWindow):
             self.table.setColumnWidth(column, width)
         self.table.setWordWrap(False)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # the title column takes what is left
+        self.marks_delegate = MarksDelegate(self.table)  # kept here: the table doesn't own a delegate's Python side
+        self.table.setItemDelegateForColumn(1, self.marks_delegate)
         self.table.itemSelectionChanged.connect(self.on_select)
         self.applied_table = _make_table(APPLIED_COLUMNS, 5)
         self.applied_table.itemSelectionChanged.connect(self.on_select_applied)
@@ -942,6 +990,8 @@ class MainWindow(QMainWindow):
             title_item = QTableWidgetItem(title)
             marks = row["evaluation"].get("marks") or []  # the ad's strong facts (spec section 28.3)
             title_item.setData(MARKS_ROLE, marks)
+            if marks:
+                title_item.setToolTip(marks_text(marks))  # whole, when the line under the title is cut
             if row["url"] in self.new_urls:
                 title_item.setText(NEW_MARK + title)
                 font = title_item.font()
@@ -963,6 +1013,8 @@ class MainWindow(QMainWindow):
             return [_score_item(row), *items]
 
         _fill_table(self.table, self.visible, values, selected)
+        for i, row in enumerate(self.visible):  # a job with marks shows them under its title: a taller row
+            self.table.setRowHeight(i, MARKED_ROW_HEIGHT if row["evaluation"].get("marks") else ROW_HEIGHT)
         new = sum(1 for row in self.visible if row["url"] in self.new_urls)
         self.found_tab.setText(f"Found · {len(self.visible)}" + (f" (+{new})" if new else ""))
         self.shown_label.setText(f"{len(self.visible)} of {len(listed)} shown")

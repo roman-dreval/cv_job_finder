@@ -10,7 +10,7 @@ from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QColor, QDesktopServices, QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QSystemTrayIcon
 
 from helpers import AD_TEXT, model_answer, use_settings
@@ -18,7 +18,8 @@ from helpers import AD_TEXT, model_answer, use_settings
 from job_finder import busy, config, db, grounding, llm, settings, settings_window, style, updates, worker
 from job_finder.__main__ import tell_running_instance
 from job_finder.sources import Job
-from job_finder.window import UNREAD_NOTE, MainWindow, days_waiting, plural_days
+from job_finder.window import (MARKED_ROW_HEIGHT, MARKS_ROLE, ROW_HEIGHT, UNREAD_NOTE, MainWindow, days_waiting,
+                               plural_days)
 
 
 @pytest.fixture(scope="session")
@@ -1509,3 +1510,28 @@ def test_a_long_company_does_not_squeeze_the_job_title(window):
     window.show()
     QApplication.processEvents()
     assert window.table.columnWidth(2) == 150 and window.table.columnWidth(1) > 200
+
+
+def test_marks_show_under_the_title(window):
+    use_settings(config.CV_PATH)
+    verdict_row("m", model_answer(german=True))  # the ad requires German B2: a mark
+    sorted_row("plain")  # nothing to mark
+    window.resize(1200, 750)
+    window.show()
+    QApplication.processEvents()
+    marked = titles(window).index("Junior Backend Developer")
+    item = window.table.item(marked, 1)
+    assert item.data(MARKS_ROLE) == ["German B2"] and item.toolTip() == "⚠ German B2"
+    assert window.table.item(1 - marked, 1).data(MARKS_ROLE) == []
+    assert (window.table.rowHeight(marked), window.table.rowHeight(1 - marked)) == (MARKED_ROW_HEIGHT, ROW_HEIGHT)
+    # The marks are painted in amber on the second line of the cell, the title above them
+    cell = window.table.visualRect(window.table.model().index(marked, 1))
+    image = window.table.viewport().grab(cell).toImage()
+    amber = QColor(style.LIST_COLORS["risks"])
+
+    def amber_in(rows):
+        return any(max(abs(c.red() - amber.red()), abs(c.green() - amber.green()), abs(c.blue() - amber.blue())) < 40
+                   for c in (image.pixelColor(x, y) for x in range(image.width()) for y in rows))
+
+    middle = image.height() // 2
+    assert amber_in(range(middle, image.height())) and not amber_in(range(middle))
