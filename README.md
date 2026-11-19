@@ -4,7 +4,7 @@
 
 # Job Finder
 
-**Reads job boards for you and tells you which jobs are worth applying to.**
+**Finds the jobs that match your skills and level, and shows what each ad asks for.**
 
 [![Download JobFinder-Setup.exe](https://img.shields.io/badge/Download-JobFinder--Setup.exe-2ea043?style=for-the-badge)](https://github.com/BuisnessCat/cv_job_finder/releases/latest)
 
@@ -17,59 +17,59 @@
 
 ![The main window](docs/screenshots/found.png)
 
-Job Finder downloads new listings, drops the ones that don't match your CV, has an AI model running on
-your own graphics card read the rest, and gives each job a clear verdict with the reason: Strong fit,
-Worth a try, Stretch or Out of reach. I made it while looking for my first Python job in Prague:
-checking job boards every day got old fast.
+Job Finder downloads new listings from seven job sites and lists the ones that mention your skills: jobs of
+your level first, and the more of your skills an ad names, the higher. An AI model running on your own graphics
+card then reads each listed ad and marks what may stop you, like Czech C1, 3+ years of experience or an office
+in another city, with the ad's own words. Nothing is hidden behind a score: you decide where to apply. I made it
+while looking for my first Python job in Prague: checking job boards every day got old fast.
 
 ## What it does
 
 - **Seven job sites.** junior.guru, Úřad práce, Himalayas, Jobicy, Working Nomads, Remote OK and We Work
   Remotely: your region of Czechia and remote jobs open to it.
-- **A clear verdict.** Strong fit, Worth a try, Stretch or Out of reach, with the reason ("Requires a Master's
-  degree", "3 of 4 must-haves"). The AI reads only the ad; the app checks it against your CV.
-- **The good ones first.** Jobs scored 5 or more, best first, new ones marked. Jobs that don't mention your
-  skills or are older than a month are skipped; **Hide removed** hides the ones their site no longer lists.
+- **Your level first.** Jobs whose title names your level (Junior, Intern and the like: trainee, stáž,
+  absolvent, graduate…) come first, then the ones that name no level. Senior and medior jobs wait behind
+  **Other levels**.
+- **Your skills counted.** The **Tags** column shows how many of your skills the ad mentions, also in Czech
+  ("v Pythonu", "testování"): the more, the higher in its group.
+- **What the ad asks, at a glance.** Under the title, in amber: a language above yours, years of experience,
+  a degree, a citizenship, an office out of reach, unpaid work or another main programming language. The card
+  shows each with the ad's own words. A mark never hides a job.
 - **Old jobs spotted.** Sites bump old listings so they look new; the app remembers when it first saw a job
   and marks reposts.
 - **Your applications.** Notes, accepted or rejected, and how long you've been waiting for an answer.
 - **What to learn next.** The Insights tab counts the skills jobs want that you don't have yet.
-- **Works in the background.** Sits in the tray, looks for new jobs every 3 hours and notifies you when one
-  scores 7 or more.
+- **Works in the background.** Sits in the tray, looks for new jobs every 3 hours and tells you about new jobs
+  of your level.
 - **Stays on your computer.** Only the requests to the job sites go out. Your CV and the jobs stay on your
   machine.
 
 ## What's new
+
+**1.7.0**
+- **No more scores that hide jobs.** The list shows every job that mentions your skills, your level first. The
+  old 1–10 score hid most internships: a check found only 13 of 59 junior and intern jobs in the list.
+- **Tags** instead of a score: how many of your skills the ad mentions.
+- **Marks** under the title: what the ad asks that may stop you, with its own words in the card.
+- **The list is there at once**, right after the download. The AI reads the listed ads afterwards, from the top,
+  and adds the marks. Without LM Studio the list still works.
+- **Other levels** above the list shows the senior and medior jobs. Himalayas' own level of each job counts too.
 
 **1.6.0**
 - A stronger AI model, **Gemma 4 12B** (Ministral 3 8B before): it reads the ads more precisely and invents
   fewer skills. The app offers to download it; the old model can be deleted in LM Studio → My Models.
 - A job that requires Czech or EU citizenship gets an amber **warning** in the card.
 - **Hide removed** above the list hides the jobs their site no longer lists.
-- A film in a full-screen browser or player no longer pauses the scoring; games still do.
-
-**1.4.1**
-- The AI reads only the ad, never your CV, and lists what the ad asks for; the app checks each skill against
-  your CV itself. No more 10/10 for an ad whose skills you mostly don't have.
-- The level of a language comes from the ad's own words ("fluent", "C1", "basic"); a language that's only
-  "an advantage" isn't required.
-- A new CV no longer needs scoring again: the verdicts follow it in seconds.
-- The job description keeps the site's paragraphs, headings and lists, and colours the technologies:
-  green if your CV has them, red if not.
-
-![A job's description with the technologies coloured](docs/screenshots/description.png)
-
-**1.4.0**
-- Verdicts instead of "7 out of 10": Strong fit, Worth a try, Stretch, Out of reach or Other area, with the
-  reason ("Requires a Master's degree", "3 of 4 must-haves") and the conditions behind it.
-- Your profile in Settings: education, work experience and the kinds of work you want.
-- **Start scoring**: a big scoring waits for your click, and Settings stay open while it runs.
+- A film in a full-screen browser or player no longer pauses the AI; games still do.
 
 <details>
 <summary>Earlier versions</summary>
 
 <br>
 
+- **1.4.1** — the AI reads only the ad, never your CV, and the app checks each skill against your CV itself; the
+  job description keeps the site's paragraphs, headings and lists.
+- **1.4.0** — verdicts instead of "7 out of 10", a profile in Settings, a big scoring waits for your click.
 - **1.3.1** — your CV is copied into the app, so a moved, deleted or busy file doesn't empty the list.
 - **1.3.0** — updates install themselves: click **Restart to update**.
 - **1.2.0** — the setup gets the AI model for you; junior.guru jobs show where they really come from; C++ and
@@ -113,35 +113,36 @@ installs into your user folder and adds shortcuts to the desktop and the Start m
    Python or Java. Then the kinds of work you want (Backend, Data, QA…), your city, whether remote is fine and
    your level (you can pick several, like Intern and Junior). Last, your education, work experience and the
    languages you speak.
-3. **Start search.** The first scoring takes a while: about 12 seconds per job, so 30–90 minutes on an
-   RTX 3060. Jobs appear as they're scored, so you can start reading right away. Later only new jobs
-   are scored.
+3. **Start search.** The list fills as soon as the jobs are downloaded, in a minute or two. Then the AI reads
+   the listed ads, about 25 seconds each on an RTX 3060, and adds the marks as it goes. Later only new ads are
+   read.
 
 ## Day to day
 
 - **Closing the window doesn't quit the app.** It stays in the tray next to the clock. To quit,
   right-click the icon and choose **Quit**.
-- **New jobs are scored by themselves**, at start and every 3 hours. A big scoring (after an update, more than
-  40 jobs) doesn't start on its own: the **Refresh** button turns into **Start scoring (about N min)**, so you
-  choose when the graphics card is busy.
+- **New jobs come in by themselves**, at start and every 3 hours, and go straight into the list; the AI reads
+  the new ones after. A big reading (after an update, more than 40 ads) doesn't start on its own: the
+  **Refresh** button turns into **Read the ads (about N min)**, so you choose when the graphics card is busy.
 - **Your CV** is copied into the app when you choose it, so the app keeps working if the file is moved,
   deleted or open in another program. When you edit the file itself (the same PDF or document), the app notices
-  it and the verdicts follow the new version in a moment, without scoring again.
-- **Settings**, at the top of the window, changes anything from the setup, also while jobs are being scored.
-  Nothing is scored again: a new profile or CV gives new verdicts at once, and a new city, level or skills
-  starts a new search.
-- **How a job gets its verdict:** the AI reads only the ad, never your CV: the skills it requires and the ones
-  it welcomes, as the ad writes them, and the degree, years of experience, level, languages and place. The app
-  then marks each skill ✓ (in your CV), ≈ (a similar skill, like Flask for FastAPI, or a part of it) or ✕, and
-  checks six conditions against your profile: degree, experience, level, language (its level read from the ad's
-  own words), location and area. A job that asks for Czech or EU citizenship keeps its score but gets an amber
-  warning in the card. One that you don't meet makes the job **Out of reach**, and the card says
-  which; another area keeps it aside. Otherwise the skills decide: **Strong fit**, **Worth a try** or
-  **Stretch**. Required skills make 80 % of it and welcome ones a 20 % bonus; an ad that names fewer than three
-  requirements is at most Worth a try.
+  it and the cards follow the new version in a moment, without reading the ads again.
+- **Settings**, at the top of the window, changes anything from the setup, also while the AI is reading.
+  Nothing is read again: a new profile, skills or CV update the list in a few seconds, and a new city, level or
+  skills also start a new search.
+- **How the list is built:** the app sorts every job by itself, without the AI. The level comes from the
+  title, or from the site when the title names none (Himalayas gives each job one). For a beginner, a job from
+  a general board (any but junior.guru) that names no level counts as another level: such ads are written for
+  experienced people. The tags are your skills from Settings that the ad mentions. The AI reads only the ad,
+  never your CV, and copies the ad's words for every fact; the app checks each quote is really in the ad and
+  turns the strong facts into marks. The card also checks each skill the ad requires against your CV: ✓ you
+  have it, ≈ a similar one (Flask for FastAPI), ✕ not.
 - **The description** in the card keeps the site's paragraphs, headings and lists, and colours the technologies:
   green if your CV has them, red if not.
-- **Games and the model share the video memory**, so the app pauses scoring while a full-screen game
+
+  ![A job's description with the technologies coloured](docs/screenshots/description.png)
+
+- **Games and the model share the video memory**, so the app pauses the AI's reading while a full-screen game
   is running and picks it up later. A film in a full-screen browser or player doesn't pause it.
 - **Updating:** the app downloads a new version by itself and shows a green **Restart to update** button
   (and a notification, if it's in the tray). Click it: Job Finder closes, updates and opens again in a few
@@ -164,10 +165,10 @@ installs into your user folder and adds shortcuts to the desktop and the Start m
 | "Job Finder is running. Close it…" during setup | Right-click the icon next to the clock → **Quit**, then run the setup again. |
 | The **AI model** step or **Getting ready** says LM Studio isn't installed, but it is | Open LM Studio once and click **Check again**. |
 | The model download failed | Check the internet connection and click **Download model** again, or download "Gemma 4" in LM Studio. |
-| A green **Get AI model** button at the top | LM Studio or the AI model is missing. Click it and follow the window; the jobs are scored when the download has finished. |
+| A green **Get AI model** button at the top | LM Studio or the AI model is missing. Click it and follow the window. The list works meanwhile; the AI reads the ads when the download has finished. |
 | `LM Studio: model failed to load` | Wait until the model has downloaded, or close games and other heavy apps to free video memory. Then click **Refresh**. |
 | Windows Security or Smart App Control blocks the setup | Allow it in Windows Security, or run the app from the source code (below). |
-| Scoring is very slow or times out | Something else is using the graphics card. Close it and click **Refresh**. |
+| The AI reads very slowly or times out | Something else is using the graphics card. Close it and click **Refresh**. |
 | `Himalayas: error (521 …)` or another site error | That site is down for a while. The others still work; click **Refresh** later. |
 | Anything else | Every error is written to `job_finder.log` in `%LOCALAPPDATA%\Job Finder`. |
 
@@ -193,15 +194,16 @@ over the shortcut.
 - **Build the setup:** `powershell -ExecutionPolicy Bypass -File build.ps1` → `dist\JobFinder-Setup.exe`
 - **Run the tests:** `.venv\Scripts\python -m pytest tests -q` (a few seconds, no internet or LM Studio needed)
 - **Models and job site queries:** `job_finder/config.py`
-- **What the AI is asked:** `RULES` in `job_finder/llm.py` (changing it re-scores every job on the next
-  refresh). **How a verdict is counted:** `job_finder/grounding.py` (applies at once, without the AI).
+- **What the AI is asked:** `RULES` in `job_finder/llm.py` (changing it makes the AI read every ad again on the
+  next refresh). **How the list and the marks are made:** `job_finder/levels.py` and `job_finder/grounding.py`
+  (apply at once, without the AI).
 
 </details>
 
 ## About
 
 I use Job Finder for my own job search and keep improving it based on what I see there: which jobs it
-misses, which scores feel wrong.
+misses, which ones it puts too high or too low.
 
 I built it with [Claude Code](https://claude.com/claude-code), Anthropic's AI coding assistant. My part
 was the product: what the app should do, how it should look and work, which trade-offs to make, and
