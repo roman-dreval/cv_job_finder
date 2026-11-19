@@ -13,24 +13,32 @@ FAMILIES = [{"JavaScript", "TypeScript"}]  # in the main-language check one coun
 LANGUAGES = set(settings.PROGRAMMING_LANGUAGES)
 
 EDUCATION_RANK = {"none": 0, "studying": 0.5, "bachelor": 1, "master": 2, "phd": 3}
-# The degree a quote names, the highest first
+# The degrees a quote names; the lowest of them is the one it asks for ("Bachelor's or Master's")
 DEGREE_WORDS = {
     "phd": r"ph\.?\s?d|doctor\w*|doktor\w*",
-    "master": r"master\w*|\bmsc\b|m\.sc|\bms\b|\bm\.s\.|magist\w*|\bing\.|inženýr\w*|postgraduate|graduate degree",
-    "bachelor": r"bachelor\w*|\bbsc\b|b\.sc|\bbs\b|bakal\w*|degree|universit\w*|college|vysokoškol\w*|\bvš\b|"
-                r"vysok\w* škol\w*",
+    "master": r"master\w*|\bmsc\b|m\.sc|\bms\b|\bm\.s\.|magist\w*|\bing\.|inženýr\w*|postgraduate|\bgraduate degree",
+    "bachelor": r"bachelor\w*|\bbsc\b|b\.sc|\bbs\b|bakal\w*|\bbc\b|undergraduate",
 }
 DEGREE_RANK = {"phd": 3, "master": 2, "bachelor": 1}
-STUDYING = re.compile(r"\bstudying\b|\bstudents?\b|currently enrolled|studuješ|studující|študent\w*|student\w*",
+DEGREE_NAMES = {"phd": "PhD", "master": "Master's", "bachelor": "Bachelor's"}
+# A degree that the quote doesn't name: "university education" (counted as a bachelor's)
+ANY_DEGREE = re.compile(r"degree|universit\w*|college|vysokoškol\w*|\bvš\b|vysok\w* škol\w*", re.IGNORECASE)
+STUDYING = re.compile(r"\bstudying\b|\bstudents?\b|enrol\w*|studuj\w*|študuj\w*|študent\w*|student\w*",
                       re.IGNORECASE)  # an ad asking for students: studying is what it wants
 # An ad that takes secondary school too asks for no degree: "SŠ nebo VŠ vzdělání", "maturita"
 SECONDARY = re.compile(r"\bsš\b|středoškol\w*|střední\w* škol\w*|maturit\w*|high school|secondary", re.IGNORECASE)
-BACHELOR = re.compile(r"bachelor\w*|\bbsc\b|b\.sc|\bbs\b|bakal\w*|\bbc\b", re.IGNORECASE)  # the degree is named
+LESS = re.compile(r"\b(?:méně|menej|less)\b", re.IGNORECASE)  # "méně seniorním kolegům": a level below is welcome
 MARK_CHARS = 30  # a quote inside a mark of the list row is cut to this
 EXPERIENCE_YEARS = {"none": 0, "under1": 0.5, "1-2": 2, "3-5": 5, "5plus": 10}
 FAR_YEARS = 2.5  # years asked beyond the profile's that make a mark (3+ for "Under 1 year")
 LEVEL_RANK = {level: rank for rank, level in enumerate(LEVELS)}  # intern 0 … lead 4
 REMOTE_WORDS = re.compile(r"remote\w*|home ?office|z domova|na dálku|work from home|wfh", re.IGNORECASE)
+# Remote now and then: the office must still be within reach ("occasional home office", "hybridný režim"); unless
+# the remote work is whole ("100% remote, a hybrid schedule possible")
+PARTLY_REMOTE = re.compile(r"\b(?:occasional\w*|partial\w*|partly|some)\s+(?:home ?office|remote\w*)|hybrid\w*|"
+                           r"občasn\w*|příležitostn\w*|príležitostn\w*|částečn\w*|čiastočn\w*", re.IGNORECASE)
+FULLY_REMOTE = re.compile(r"100\s*%\s*(?:remote|home ?office)|fully remote|full[- ]?remote|remote[- ](?:first|only)",
+                          re.IGNORECASE)
 UNPAID = re.compile(r"unpaid|neplacen\w*|bez nároku na mzdu|bez odměny", re.IGNORECASE)
 YEARS = re.compile(r"(\d+)\s*\+?\s*(?:[-–]\s*\d+\s*)?(?:years?|yrs|let\b|roky|roků|rok\b)", re.IGNORECASE)
 SOFT_SKILLS = re.compile(
@@ -340,10 +348,13 @@ def _languages(answer: dict, text: str, s: Settings, rows: list, marks: list) ->
             rows.append(_row("language", "Czech, level not stated", "", "ok"))
 
 
-def _degree_label(degree: str, quote: str) -> str:
-    if degree == "bachelor" and not BACHELOR.search(quote):
-        return "Degree"  # "university education": a degree, no matter which
-    return {"phd": "PhD", "master": "Master's", "bachelor": "Bachelor's"}[degree]
+def _degree(quote: str) -> tuple[float, str]:
+    """The degree an education quote asks for: its rank and its name for a mark; (0, "") when it names none."""
+    named = [name for name, words in DEGREE_WORDS.items() if re.search(words, quote, re.IGNORECASE)]
+    if named:
+        lowest = min(named, key=DEGREE_RANK.get)  # "Bachelor's or Master's": a bachelor's is enough
+        return DEGREE_RANK[lowest], DEGREE_NAMES[lowest]
+    return (DEGREE_RANK["bachelor"], "Degree") if ANY_DEGREE.search(quote) else (0, "")
 
 
 def _citizenship_label(quote: str) -> str:
@@ -371,7 +382,7 @@ def _conditions(answer: dict, job: Job, text: str, s: Settings, rows: list, mark
                     mark = "doubt"
                     marks.append(f"{years}+ years")
         elif kind == "seniority":
-            said = levels.named(quote)
+            said = set() if LESS.search(quote) else levels.named(quote)
             ranks = sorted(LEVEL_RANK[level] for level in said)
             if ranks and not said & set(wanted) and ranks[0] > top:
                 name = LEVELS[ranks[0]].capitalize()
@@ -380,22 +391,21 @@ def _conditions(answer: dict, job: Job, text: str, s: Settings, rows: list, mark
                 if not levels.named(job.title):  # the title's own level is the job's group already
                     marks.append(f"{name} level in the ad")
         elif kind == "education":
-            degree = next((name for name, words in DEGREE_WORDS.items() if re.search(words, quote, re.IGNORECASE)),
-                          "")
-            need = DEGREE_RANK.get(degree, 0)
+            need, name = _degree(quote)
             if STUDYING.search(quote):
                 need = min(need, EDUCATION_RANK["studying"])  # "Studying for a degree in CS": a student fits
-            if SECONDARY.search(quote):
-                need = 0  # "SŠ nebo VŠ": secondary school is enough
+            if SECONDARY.search(quote) or not quotes.required(quote, text):
+                need = 0  # "SŠ nebo VŠ": secondary school is enough; "a degree is a plus": not asked for
             if need > EDUCATION_RANK.get(s.education, 0):
                 mark = "warn"
-                marks.append(_degree_label(degree, quote))
+                marks.append(name)
         elif kind == "workplace":
             home = [place for place in (s.city, juniorguru_place(s.city)) if place]
             here = any(place.lower() in job.city.lower() for place in home)  # the site itself places the job there
             near = here or any(re.search(re.escape(place[:max(4, len(place) - 1)]), quote, re.IGNORECASE)
                                for place in home)  # "Prah": also Prahy, Prahu
-            if not near and not (s.remote and REMOTE_WORDS.search(quote)):
+            remote = REMOTE_WORDS.search(quote) and (FULLY_REMOTE.search(quote) or not PARTLY_REMOTE.search(quote))
+            if not near and not (s.remote and remote):
                 mark = "warn"
                 marks.append(f"Place: {_short(quote)}")
         elif kind == "pay":

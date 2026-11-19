@@ -423,3 +423,38 @@ def test_a_long_english_ad_is_not_searched_for_czech_endings(monkeypatch):
     long = "We build services in Python and Go. " * 30
     monkeypatch.setattr(grounding, "_CZECH_ENDINGS", None)  # touching it would fail
     assert grounding.tags(ad("Backend", long), ["Python", "Kotlin"]) == ["Python"]
+
+
+def degree_marks(quote, **profile):
+    return verdict(answer(conditions=[{"kind": "education", "quote": quote}]), with_text(quote + "."),
+                   s=replace(S, **profile))["marks"]
+
+
+def test_the_lowest_degree_named_is_the_one_asked_for():
+    assert degree_marks("Bachelor’s or Master’s degree in IT or a related field") == ["Bachelor's"]
+    assert degree_marks("Undergraduate degree in a technical subject") == ["Bachelor's"]  # no graduate degree
+    assert degree_marks("Graduate degree in statistics") == ["Master's"]
+    assert degree_marks("Master's degree is a plus") == []  # only welcomed
+
+
+def test_an_ad_for_students_asks_for_no_degree_in_any_language():
+    for quote in ("Studujete VŠ se zaměřením na mechatroniku", "Current enrollment in a related BS or master’s degree",
+                  "Študuješ vysokú školu"):
+        assert degree_marks(quote) == [], quote
+
+
+def test_less_senior_colleagues_name_no_level():
+    quote = "Méně seniorním kolegům zajistíme pozvolný růst, seniorům kariérní posun"
+    r = verdict(answer(conditions=[{"kind": "seniority", "quote": quote}]), with_text(quote + ".", PLAIN_AD))
+    assert r["marks"] == [] and r["asks"][-1]["mark"] == "info"
+
+
+def test_an_office_elsewhere_with_some_home_office_is_a_place_mark():
+    for quote, marked in (("Bratislava, Slovakia (Job with occasional home office)", True),
+                          ("Spolupráca možná v hybridnom ON-SITE a REMOTE režime", True),
+                          ("Fully remote", False),
+                          ("100% remote internship with an opportunity to work a hybrid schedule", False),
+                          ("Remote-first, with an optional office in Berlin", False),
+                          ("Hybrid, 2 days a week in our Prague office", False)):
+        r = verdict(answer(conditions=[{"kind": "workplace", "quote": quote}]), with_text(quote + ".", REMOTE_AD))
+        assert bool(r["marks"]) == marked, quote
