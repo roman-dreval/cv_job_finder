@@ -81,16 +81,6 @@ def test_duplicate_url_in_one_batch():
     assert urls(db.pending_jobs("h1")) == ["a"]
 
 
-def test_count_evaluated_counts_current_key_only():
-    db.save_jobs("Jobicy", [job("a"), job("b"), job("c")])
-    db.save_evaluation("a", evaluation(7), "h1")
-    db.save_evaluation("b", evaluation(2), "h1")
-    db.save_evaluation("c", evaluation(8), "h2")
-    assert db.count_evaluated("h1") == 2
-    db.hide("b")
-    assert db.count_evaluated("h1") == 1
-
-
 def test_apply_moves_job_out_of_found_list():
     db.save_jobs("Jobicy", [job("a"), job("b")])
     db.save_evaluation("a", evaluation(8), "h1")
@@ -101,7 +91,7 @@ def test_apply_moves_job_out_of_found_list():
     assert [(row["url"], row["status"], row["applied_at"]) for row in applied] == [
         ("a", "applied", date.today().isoformat())]
     assert applied[0]["evaluation"]["score"] == 8
-    assert db.count_evaluated("h1") == 1
+    assert db.evaluations("h1") == [evaluation(7)]
     assert urls(db.pending_jobs("h2")) == ["b"]  # an application is not re-evaluated even after the key changes
 
 
@@ -224,7 +214,6 @@ def test_evaluations_match_the_evaluated_count():
     db.hide("b")
     db.apply("d")
     assert db.evaluations("h1") == [evaluation(8)]
-    assert len(db.evaluations("h1")) == db.count_evaluated("h1")
 
 
 def test_first_seen_is_set_once():

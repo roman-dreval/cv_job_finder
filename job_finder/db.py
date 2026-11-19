@@ -243,17 +243,8 @@ def unseen_urls() -> set[str]:
         return {row["url"] for row in conn.execute("SELECT url FROM jobs WHERE seen = 0")}
 
 
-def count_evaluated(cv_hash: str) -> int:
-    """How many active, not hidden jobs are evaluated under the current key."""
-    with _connect() as conn:
-        return conn.execute(
-            "SELECT COUNT(*) FROM jobs WHERE active = 1 AND hidden = 0 AND status IS NULL AND cv_hash = ?",
-            (cv_hash,),
-        ).fetchone()[0]
-
-
 def evaluations(cv_hash: str) -> list[dict]:
-    """Model analyses of the jobs counted in "Done: … evaluated": active, not hidden, no application, current key."""
+    """What the AI read in the ads under the key (the Insights tab): active, not hidden, no application."""
     with _connect() as conn:
         rows = conn.execute(
             "SELECT evaluation FROM jobs WHERE active = 1 AND hidden = 0 AND status IS NULL AND cv_hash = ?",
