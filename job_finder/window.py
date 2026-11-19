@@ -264,6 +264,7 @@ class MainWindow(QMainWindow):
         self.started = 0.0  # when the current scoring pass began, by clock()
         self.description_open = False  # the card's description stays open from job to job
         self.settings: Settings | None = None  # re-read with the list; None before the first-run wizard
+        self.pass_settings: Settings | None = None  # the settings the running pass started with
 
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.setObjectName("primary")
@@ -1220,6 +1221,7 @@ class MainWindow(QMainWindow):
         if self.refresh_action is not None:
             self.refresh_action.setEnabled(False)
         self.load_rows()  # if the rules changed, what was read under the old ones leaves the list
+        self.pass_settings = self.settings  # what the pass starts with (it reads them again in a moment)
         self.listed_urls = set()
         self.worker.start(manual)
 
@@ -1317,8 +1319,10 @@ class MainWindow(QMainWindow):
         self.load_rows()
         if self.cv_window is not None and self.cv_window.isVisible():
             self.cv_window.reload()  # the CV file may have changed; a closed window is read when it opens
-        searching = old is None or new is None or _search_changed(old, new)
-        counting = old is not None and new is not None and _changed(old, new, CARD_FIELDS)
+        # Compared with what the running pass started with: two saves during one pass add up
+        base = self.pass_settings if self.refreshing else old
+        searching = base is None or new is None or _search_changed(base, new)
+        counting = base is not None and new is not None and _changed(base, new, CARD_FIELDS)
         if not searching and not counting:
             return  # a threshold or a button: re-reading the list was all
         # The profile, the place or the CV changed: every card is counted again without the model. That takes

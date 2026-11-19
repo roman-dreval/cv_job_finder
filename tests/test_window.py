@@ -1535,3 +1535,17 @@ def test_marks_show_under_the_title(window):
 
     middle = image.height() // 2
     assert amber_in(range(middle, image.height())) and not amber_in(range(middle))
+
+
+def test_saves_during_one_pass_add_up(window, monkeypatch):
+    s = use_settings(config.CV_PATH, skills=["Python", "SQL"])
+    window.load_rows()
+    window.refresh()  # a pass runs with s
+    saving_settings(monkeypatch, replace(s, education="master"))
+    window.settings_button.click()
+    assert (window.worker.recount_first, window.worker.skip_fetch) == (True, True)
+    assert window.refresh_again and window.status_label.text() == "Settings changed: starting again with them…"
+    saving_settings(monkeypatch, replace(s, education="master", main_skill="SQL"))  # one more save, the same pass
+    window.settings_button.click()
+    # Against what the pass started with: the profile is still to be counted again, and the search is new
+    assert (window.worker.recount_first, window.worker.skip_fetch) == (True, False)
