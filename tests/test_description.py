@@ -1,6 +1,6 @@
 from job_finder import description, style
 
-GREEN, RED = style.MATCH_COLORS["yes"], style.MATCH_COLORS["no"]
+GREEN = style.SKILL_COLOR
 
 
 def test_headings_lists_and_paragraphs():
@@ -12,10 +12,10 @@ def test_headings_lists_and_paragraphs():
     assert "We offer a team &lt;3 &amp; coffee.</p>" in result
 
 
-def test_technologies_are_coloured_by_the_cv():
+def test_only_the_cvs_technologies_are_coloured():
     result = description.to_html("Zkušenosti s Pythonem, Docker výhodou.", {"Python"})
     assert f"<span style='color:{GREEN}; font-weight:600'>Pythonem</span>" in result
-    assert f"<span style='color:{RED}; font-weight:600'>Docker</span>" in result
+    assert "Docker výhodou" in result and result.count("<span") == 1  # not in the CV: plain text, nothing red
 
 
 def test_an_old_plain_text_and_nothing():

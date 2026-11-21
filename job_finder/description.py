@@ -1,6 +1,5 @@
-"""The job's description in the card (spec section 22): paragraphs, headings and lists as the site lays them out
-(sources.html_to_text keeps them as "## " and "• "), the technologies the program finds coloured: green if the CV
-has them, red if not."""
+"""The job's description in the card (spec sections 22, 30): paragraphs, headings and lists as the site lays them
+out (sources.html_to_text keeps them as "## " and "• "), the CV's technologies in green; the others stay plain."""
 import html
 
 from job_finder import grounding, style
@@ -9,9 +8,10 @@ from job_finder import grounding, style
 def _coloured(line: str, known: set[str]) -> str:
     parts, done = [], 0
     for start, end, name in grounding.spans(line):
-        color = style.MATCH_COLORS["yes" if name in known else "no"]
+        if name not in known:
+            continue
         parts.append(html.escape(line[done:start]))
-        parts.append(f"<span style='color:{color}; font-weight:600'>{html.escape(line[start:end])}</span>")
+        parts.append(f"<span style='color:{style.SKILL_COLOR}; font-weight:600'>{html.escape(line[start:end])}</span>")
         done = end
     parts.append(html.escape(line[done:]))
     return "".join(parts)

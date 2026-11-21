@@ -448,29 +448,25 @@ class MainWindow(QMainWindow):
         self.search.setObjectName("search")
         self.search.setPlaceholderText("Search title, company or location")
         self.search.textChanged.connect(self.render)
-        self.freshness_buttons = QButtonGroup(self)
-        self.order_buttons = QButtonGroup(self)
+        self.freshness_buttons = QButtonGroup(self)  # the list is always newest first (spec section 30)
         header = QWidget()
         head = QHBoxLayout(header)
         head.setContentsMargins(12, 10, 12, 10)
         head.setSpacing(10)
         head.addWidget(self.search, 1)
-        for group, labels, default in [
-                (self.freshness_buttons, [(label, tip) for label, tip, _ in freshness.FRESHNESS], 2),
-                (self.order_buttons, [(label, "") for label in freshness.ORDERS], 0)]:
-            segment = QHBoxLayout()
-            segment.setSpacing(0)
-            for index, (label, tip) in enumerate(labels):
-                button = QPushButton(label)
-                button.setCheckable(True)
-                button.setToolTip(tip)
-                last = len(labels) - 1
-                button.setObjectName("segmentLeft" if index == 0 else "segmentRight" if index == last else "segmentMiddle")
-                group.addButton(button, index)
-                segment.addWidget(button)
-            group.button(default).setChecked(True)
-            group.idClicked.connect(self.render)
-            head.addLayout(segment)
+        segment = QHBoxLayout()
+        segment.setSpacing(0)
+        last = len(freshness.FRESHNESS) - 1
+        for index, (label, tip, _) in enumerate(freshness.FRESHNESS):
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.setToolTip(tip)
+            button.setObjectName("segmentLeft" if index == 0 else "segmentRight" if index == last else "segmentMiddle")
+            self.freshness_buttons.addButton(button, index)
+            segment.addWidget(button)
+        self.freshness_buttons.button(2).setChecked(True)  # 30d
+        self.freshness_buttons.idClicked.connect(self.render)
+        head.addLayout(segment)
         self.hide_gone_button = QPushButton("Hide removed")
         self.hide_gone_button.setCheckable(True)
         self.hide_gone_button.setObjectName("toggleChip")
@@ -642,8 +638,7 @@ class MainWindow(QMainWindow):
         today = date.today()
         limits = self.settings or Settings()
         days = freshness.FRESHNESS[self.freshness_buttons.checkedId()][2]
-        order = freshness.ORDERS[self.order_buttons.checkedId()]
-        self.visible = freshness.visible_rows(self.rows, self.search.text(), days, order, today)
+        self.visible = freshness.visible_rows(self.rows, self.search.text(), days, today)
         if self.hide_gone_button.isChecked():  # Hide removed: the jobs their site no longer lists
             self.visible = [row for row in self.visible if not row.get("gone_at")]
 

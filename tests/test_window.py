@@ -11,7 +11,7 @@ from dataclasses import replace
 import pytest
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QSystemTrayIcon
 
 from helpers import use_settings
 
@@ -100,8 +100,6 @@ def test_the_list_holds_the_users_jobs_newest_first(window):
                                                                 "level": ""})
     window.load_rows()
     assert titles(window) == ["Job d", "Job c", "Job a"]  # b is no job for the user: not in the list
-    window.order_buttons.button(1).click()  # Best: the more of the user's skills, the higher
-    assert titles(window) == ["Job c", "Job a", "Job d"]
 
 
 def test_selection_kept_when_new_row_arrives(window):
@@ -537,7 +535,7 @@ def test_posted_column_shows_age_and_reposted(window):
     assert window.table.item(stale, 1).foreground().color().name() == style.COLORS["muted"]
 
 
-def test_filters_and_order_change_visible_rows(window):
+def test_filters_change_visible_rows_and_the_list_is_always_newest_first(window):
     other = row("b", 6, days_ago(1))
     other["company"] = "Globex"
     for r in (row("a", 9, days_ago(20)), other, row("c", 7, days_ago(3))):
@@ -549,8 +547,7 @@ def test_filters_and_order_change_visible_rows(window):
     window.search.setText("")
     window.freshness_buttons.button(0).click()  # 7d
     assert titles(window) == ["Job b", "Job c"]  # newest first
-    window.order_buttons.button(1).click()  # Best
-    assert titles(window) == ["Job c", "Job b"]
+    assert not [button for button in window.findChildren(QPushButton) if button.text() in ("Newest", "Best")]
     window.search.setText("nothing like this")
     assert window.no_match.text() == "No jobs match the filters"
     assert not window.no_match.isHidden() and window.table.isHidden()
@@ -1197,8 +1194,8 @@ def test_the_description_keeps_its_layout_and_colours_technologies(window):
     shown = window.d_description.text()
     assert window.d_description.textFormat() == Qt.RichText
     assert "font-weight:700'>Requirements</p>" in shown and shown.count("<li") == 2
-    assert f"color:{style.MATCH_COLORS['yes']}; font-weight:600'>Python<" in shown  # the test CV: "Python developer"
-    assert f"color:{style.MATCH_COLORS['no']}; font-weight:600'>Docker<" in shown
+    assert f"color:{style.SKILL_COLOR}; font-weight:600'>Python<" in shown  # the test CV: "Python developer"
+    assert "<li style='margin-bottom:3px'>Docker</li>" in shown  # not in the CV: plain text, nothing red
 
 
 def test_the_card_shows_the_level_and_the_users_skills(window):

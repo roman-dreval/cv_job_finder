@@ -4,7 +4,6 @@ from datetime import date
 # (segment label, tooltip, days; None = any time)
 FRESHNESS = [("7d", "Last 7 days", 7), ("14d", "Last 14 days", 14), ("30d", "Last 30 days", 30),
              ("All", "Any time", None)]
-ORDERS = ["Newest", "Best"]
 REPOST_DAYS = 2  # the site's date may move this much without the job counting as reposted
 
 
@@ -43,9 +42,9 @@ def is_reposted(published: str, first_seen: str) -> bool:
     return bool(site and seen) and (site - seen).days > REPOST_DAYS
 
 
-def visible_rows(rows: list[dict], query: str, days: int | None, order: str, today: date) -> list[dict]:
-    """Found rows that pass the search and freshness filters, in the chosen order: "Newest", or "Best" = the more
-    of the user's skills the ad names, the higher."""
+def visible_rows(rows: list[dict], query: str, days: int | None, today: date) -> list[dict]:
+    """Found rows that pass the search and freshness filters, newest first; on one day, the more of the user's skills
+    the ad names, the higher."""
     needle = query.strip().lower()
     shown = []
     for row in rows:
@@ -57,7 +56,6 @@ def visible_rows(rows: list[dict], query: str, days: int | None, order: str, tod
         shown.append(row)
 
     def key(row):
-        day = job_date(row["published"], row.get("first_seen", ""))  # "" sorts below any date
-        return (day, row["score"]) if order == "Newest" else (row["score"], day)
+        return job_date(row["published"], row.get("first_seen", "")), row["score"]  # "" sorts below any date
 
     return sorted(shown, key=key, reverse=True)

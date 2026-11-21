@@ -22,8 +22,8 @@ GAP = 12  # one spacing: from the window edges and between blocks
 
 # Green for what you have, red for what you don't: the Insights bars, the number of your skills in the list
 LIST_COLORS = {"have": "#4ade80", "missing": "#f87171"}
-# The technologies in a job's description: in your CV or not
-MATCH_COLORS = {"yes": "#4ade80", "no": "#f87171"}
+# Your CV's technologies in a job's description; the others stay plain text
+SKILL_COLOR = "#4ade80"
 
 # Application status colors: (pill background, text color) for waiting, accepted, rejected
 STATUS_COLORS = {"applied": ("#0c4a6e", "#7dd3fc"), "accepted": ("#14532d", "#4ade80"),

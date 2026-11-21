@@ -1,6 +1,6 @@
 from datetime import date
 
-from job_finder.freshness import ORDERS, age_text, is_reposted, job_date, visible_rows
+from job_finder.freshness import age_text, is_reposted, job_date, visible_rows
 
 TODAY = date(2026, 10, 17)
 
@@ -29,24 +29,20 @@ def test_reposted_needs_more_than_two_days():
 
 def test_search_is_plain_substring_over_title_company_location():
     rows = [r("a", title="C++ Developer"), r("b", company="Prague Labs (remote)"), r("c", city="Brno")]
-    assert urls(visible_rows(rows, "c++", None, "Best", TODAY)) == ["a"]
-    assert urls(visible_rows(rows, "(REMOTE)", None, "Best", TODAY)) == ["b"]
-    assert urls(visible_rows(rows, "brno", None, "Best", TODAY)) == ["c"]
+    assert urls(visible_rows(rows, "c++", None, TODAY)) == ["a"]
+    assert urls(visible_rows(rows, "(REMOTE)", None, TODAY)) == ["b"]
+    assert urls(visible_rows(rows, "brno", None, TODAY)) == ["c"]
 
 
 def test_freshness_uses_job_date_and_keeps_undated():
     rows = [r("fresh"), r("bumped", published="2026-10-16", first_seen="2026-09-01"),
             r("undated", published="", first_seen="")]
-    assert urls(visible_rows(rows, "", 7, "Best", TODAY)) == ["fresh", "undated"]
+    assert urls(visible_rows(rows, "", 7, TODAY)) == ["fresh", "undated"]
 
 
-def test_orders():
+def test_newest_first_and_on_one_day_the_more_skills_first():
     rows = [r("old_best", score=9, published="2026-10-01", first_seen="2026-10-01"),
             r("new_ok", score=6, published="2026-10-16", first_seen="2026-10-16"),
             r("undated", score=8, published="", first_seen="")]
-    assert urls(visible_rows(rows, "", None, "Best", TODAY)) == ["old_best", "undated", "new_ok"]
-    assert urls(visible_rows(rows, "", None, "Newest", TODAY)) == ["new_ok", "old_best", "undated"]
-
-
-def test_newest_comes_first_by_default():
-    assert ORDERS[0] == "Newest"  # the list's first segment, checked when the window opens
+    assert urls(visible_rows(rows, "", None, TODAY)) == ["new_ok", "old_best", "undated"]
+    assert urls(visible_rows([r("one", score=1), r("three", score=3)], "", None, TODAY)) == ["three", "one"]
