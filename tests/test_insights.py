@@ -26,33 +26,22 @@ def test_experience_phrases():
     assert "Experience 2+ years" in find("commercial software development experience")
 
 
-def test_analyze_counts_each_job_once_and_skips_cv_skills():
-    evaluations = [
-        {"have": ["Python backend"], "missing": ["AWS", "AWS Lambda", "commercial Python experience"]},
-        {"have": [], "missing": ["AWS", "underwater basket weaving"]},
-    ]
-    result = analyze(evaluations, ["Python — main language"])
-    assert result.total == 2
-    assert result.in_cv == {"Python"}
-    assert result.missing == [("AWS", 2), ("Experience 2+ years", 1)]
-    assert result.required == [("AWS", 2, 0), ("Experience 2+ years", 1, 0), ("Python", 1, 1)]
-    assert result.unknown == 1
+def test_analyze_counts_what_the_jobs_of_the_list_name():
+    # The technologies each job's ad names (grounding.technologies), the user's skills from Settings
+    result = analyze([{"Python", "AWS", "Docker"}, {"Python", "AWS"}, set()], ["Python", "k8s"])
+    assert (result.total, result.in_cv) == (3, {"Python", "Kubernetes"})
+    assert result.required == [("AWS", 2, 0), ("Python", 2, 2), ("Docker", 1, 0)]  # green: the user's skill
+    assert result.missing == [("AWS", 2), ("Docker", 1)]  # what the user's skills lack
 
 
-def test_have_and_missing_in_one_job_count_once():
-    result = analyze([{"have": ["Docker basics"], "missing": ["Docker in production"]}], [])
-    assert result.required == [("Docker", 1, 1)]
-    assert result.missing == [("Docker", 1)]
-
-
-def test_missing_lists_and_skills_section_are_optional():
-    result = analyze([{"score": 5}], [])
-    assert (result.total, result.missing, result.required, result.unknown) == (1, [], [], 0)
+def test_an_empty_list_counts_nothing():
+    result = analyze([], ["Python"])
+    assert (result.total, result.missing, result.required) == (0, [], [])
 
 
 def test_lists_are_cut_to_top():
-    result = analyze([{"have": [], "missing": NAMES}], [])
-    assert len(NAMES) == 25 and len(result.missing) == insights.TOP == 20
+    result = analyze([set(NAMES)], [])
+    assert len(NAMES) == 25 and len(result.missing) == len(result.required) == insights.TOP == 20
 
 
 def test_testing_does_not_take_other_fields():

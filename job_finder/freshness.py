@@ -1,11 +1,10 @@
-"""How fresh a job is, the Found filters and the time-left estimate (spec section 14). No Qt, no database."""
-import math
+"""How fresh a job is and the Found filters (spec section 14). No Qt, no database."""
 from datetime import date
 
 # (segment label, tooltip, days; None = any time)
 FRESHNESS = [("7d", "Last 7 days", 7), ("14d", "Last 14 days", 14), ("30d", "Last 30 days", 30),
              ("All", "Any time", None)]
-ORDERS = ["Best", "Newest"]
+ORDERS = ["Newest", "Best"]
 REPOST_DAYS = 2  # the site's date may move this much without the job counting as reposted
 
 
@@ -45,8 +44,8 @@ def is_reposted(published: str, first_seen: str) -> bool:
 
 
 def visible_rows(rows: list[dict], query: str, days: int | None, order: str, today: date) -> list[dict]:
-    """Found rows that pass the search and freshness filters, in the chosen order: "Best" = the group of the user's
-    level first, in a group the more of the user's tags the higher (spec section 28.2); or "Newest"."""
+    """Found rows that pass the search and freshness filters, in the chosen order: "Newest", or "Best" = the more
+    of the user's skills the ad names, the higher."""
     needle = query.strip().lower()
     shown = []
     for row in rows:
@@ -59,15 +58,6 @@ def visible_rows(rows: list[dict], query: str, days: int | None, order: str, tod
 
     def key(row):
         day = job_date(row["published"], row.get("first_seen", ""))  # "" sorts below any date
-        place = (row.get("rank", 0), row["score"])
-        return (day, *place) if order == "Newest" else (*place, day)
+        return (day, row["score"]) if order == "Newest" else (row["score"], day)
 
     return sorted(shown, key=key, reverse=True)
-
-
-def time_left_text(elapsed: float, done: int, total: int) -> str:
-    """"~K min left" from the average time per job so far (after three jobs), "<1 min left", or ""."""
-    if done < 3:
-        return ""
-    left = elapsed / done * (total - done)
-    return "<1 min left" if left < 60 else f"~{math.ceil(left / 60)} min left"

@@ -91,7 +91,7 @@ def test_apply_moves_job_out_of_found_list():
     assert [(row["url"], row["status"], row["applied_at"]) for row in applied] == [
         ("a", "applied", date.today().isoformat())]
     assert applied[0]["evaluation"]["score"] == 8
-    assert db.evaluations("h1") == [evaluation(7)]
+    assert [row["url"] for row in db.list_jobs("h1", 1)] == ["b"]
     assert urls(db.pending_jobs("h2")) == ["b"]  # an application is not re-evaluated even after the key changes
 
 
@@ -203,17 +203,6 @@ def test_refetch_rewrites_city():
     db.save_jobs("Jobicy", [Job(url="a", source="Jobicy", title="Job a", company="ACME", city="Remote",
                                 published="2026-10-01", description="Python")])
     assert db.list_jobs("h1", 5)[0]["city"] == "Remote"
-
-
-def test_evaluations_match_the_evaluated_count():
-    db.save_jobs("Jobicy", [job("a"), job("b"), job("c"), job("d")])
-    db.save_evaluation("a", evaluation(8), "h1")
-    db.save_evaluation("b", evaluation(3), "h1")
-    db.save_evaluation("c", evaluation(7), "h2")  # other key
-    db.save_evaluation("d", evaluation(9), "h1")
-    db.hide("b")
-    db.apply("d")
-    assert db.evaluations("h1") == [evaluation(8)]
 
 
 def test_first_seen_is_set_once():
@@ -391,18 +380,3 @@ def test_the_sites_level_is_kept_and_an_old_database_gets_the_column(tmp_path, m
     monkeypatch.setattr(config, "DB_PATH", old)
     db.init()
     assert [(j.url, j.level) for j in db.pending_jobs("k")] == [("a", "")]  # no level known: an empty one
-
-
-def test_the_list_takes_what_the_model_read_and_what_is_only_sorted():
-    db.save_jobs("Jobicy", [job("read"), job("sorted"), job("before")])
-    db.save_evaluation("read", evaluation(3) | {"rank": 2}, "k")
-    db.save_evaluation("sorted", evaluation(2), "k:unread")
-    db.save_evaluation("before", evaluation(9), "older rules")
-    rows = db.list_jobs(("k", "k:unread"), 1)
-    assert [(row["url"], row["rank"]) for row in rows] == [("read", 2), ("sorted", 0)]  # no rank saved: 0
-    assert [row["url"] for row in db.list_jobs("k", 1)] == ["read"]  # one key, as before
-    assert urls(db.pending_jobs(("k", "k:unread"))) == ["before"]  # under neither key: to be sorted
-    assert set(urls(db.pending_jobs("k"))) == {"sorted", "before"}
-    assert [(j.url, e["score"]) for j, e in db.unread_jobs("k:unread")] == [("sorted", 2)]
-    db.hide("sorted")
-    assert db.unread_jobs("k:unread") == []  # a hidden job is not read

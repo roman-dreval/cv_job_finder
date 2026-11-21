@@ -20,8 +20,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     active      INTEGER NOT NULL DEFAULT 1,
     hidden      INTEGER NOT NULL DEFAULT 0,
     score       INTEGER,            -- NULL until evaluated
-    evaluation  TEXT,               -- the model's JSON answer
-    cv_hash     TEXT,               -- evaluation key: SHA-256 of the CV, model and rules
+    evaluation  TEXT,               -- the job's card as JSON (1.1–1.7: the AI's answer)
+    cv_hash     TEXT,               -- the card's key: the app's version (1.1–1.7: of the AI's rules)
     status      TEXT,               -- application: NULL, 'applied', 'accepted', 'rejected'
     applied_at  TEXT,               -- application date YYYY-MM-DD
     notes       TEXT,               -- application notes
@@ -121,38 +121,19 @@ def save_jobs(source: str, jobs: list[Job], today: str | None = None, fetched: b
                      (today if fetched else "2000-01-01", source))
 
 
-def _keys(cv_hash: str | tuple[str, ...]) -> tuple[tuple[str, ...], str]:
-    """One key or several, and the "?, ?" placeholders for them."""
-    keys = (cv_hash,) if isinstance(cv_hash, str) else tuple(cv_hash)
-    return keys, ", ".join("?" * len(keys))
-
-
-def pending_jobs(cv_hash: str | tuple[str, ...], gone_days: int = 0, today: str | None = None) -> list[Job]:
-    """Active, not hidden jobs with no application and no evaluation under the current key (or any of several keys),
-    newest first. With gone_days, also jobs gone in the last gone_days days: they are still shown and need a place
-    under the new key."""
+def pending_jobs(cv_hash: str, gone_days: int = 0, today: str | None = None) -> list[Job]:
+    """Active, not hidden jobs with no application and no card under the current key, newest first. With gone_days,
+    also jobs gone in the last gone_days days: they are still shown and need a card under the new key."""
     since = (date.fromisoformat(today) if today else date.today()) - timedelta(days=gone_days)
-    keys, marks = _keys(cv_hash)
     with _connect() as conn:
         rows = conn.execute(
             f"""SELECT {JOB_FIELDS} FROM jobs
                 WHERE (active = 1 OR (? > 0 AND gone_at >= ?)) AND hidden = 0 AND status IS NULL
-                  AND (cv_hash IS NULL OR cv_hash NOT IN ({marks}))
+                  AND (cv_hash IS NULL OR cv_hash != ?)
                 ORDER BY published DESC""",
-            (gone_days, since.isoformat(), *keys),
+            (gone_days, since.isoformat(), cv_hash),
         ).fetchall()
     return [Job(**dict(row)) for row in rows]
-
-
-def unread_jobs(cv_hash: str) -> list[tuple[Job, dict]]:
-    """Active, not hidden jobs with no application saved under this key, with their evaluations: what the program
-    has sorted and the model hasn't read yet (spec section 28.4)."""
-    with _connect() as conn:
-        rows = conn.execute(
-            f"""SELECT {JOB_FIELDS}, evaluation FROM jobs
-                WHERE active = 1 AND hidden = 0 AND status IS NULL AND cv_hash = ? AND evaluation IS NOT NULL""",
-            (cv_hash,)).fetchall()
-    return [(Job(*tuple(row)[:JOB_COUNT]), json.loads(row["evaluation"])) for row in rows]
 
 
 def save_evaluation(url: str, evaluation: dict, cv_hash: str) -> None:
@@ -164,7 +145,7 @@ def save_evaluation(url: str, evaluation: dict, cv_hash: str) -> None:
 
 
 def scored_jobs(cv_hash: str) -> list[tuple[Job, dict]]:
-    """Every job scored under the key, with its evaluation (for giving the verdicts again)."""
+    """Every job with a card under the key, with the card (for counting the cards again)."""
     with _connect() as conn:
         rows = conn.execute(f"SELECT {JOB_FIELDS}, evaluation FROM jobs WHERE cv_hash = ? AND evaluation IS NOT NULL",
                             (cv_hash,)).fetchall()
@@ -230,9 +211,8 @@ def set_notes(url: str, notes: str) -> None:
 
 
 def mark_all_seen() -> None:
-    """Mark all evaluated jobs as seen (when the window closes): only jobs arriving later will be new.
-
-    Jobs not evaluated yet (waiting in the queue, LM Studio did not start) were never shown, they stay new."""
+    """Mark all jobs with a card as seen (when the window closes): only jobs arriving later will be new. Jobs without
+    one were never shown, they stay new."""
     with _connect() as conn:
         conn.execute("UPDATE jobs SET seen = 1 WHERE seen = 0 AND score IS NOT NULL")
 
@@ -243,39 +223,25 @@ def unseen_urls() -> set[str]:
         return {row["url"] for row in conn.execute("SELECT url FROM jobs WHERE seen = 0")}
 
 
-def evaluations(cv_hash: str) -> list[dict]:
-    """What the AI read in the ads under the key (the Insights tab): active, not hidden, no application."""
-    with _connect() as conn:
-        rows = conn.execute(
-            "SELECT evaluation FROM jobs WHERE active = 1 AND hidden = 0 AND status IS NULL AND cv_hash = ?",
-            (cv_hash,),
-        ).fetchall()
-    return [json.loads(row["evaluation"]) for row in rows]
-
-
 def make_row(job: Job, evaluation: dict, first_seen: str = "") -> dict:
-    """A row for the window: job fields without the description, the score (the number of the user's tags), the
-    group's rank (0 for a score of an older version) and the whole analysis."""
+    """A row for the window: job fields without the description, the score (the number of the user's skills its
+    ad names; a score of an older version) and the whole card."""
     row = asdict(job)
     del row["description"]
-    return {**row, "score": evaluation["score"], "rank": evaluation.get("rank", 0), "evaluation": evaluation,
-            "first_seen": first_seen}
+    return {**row, "score": evaluation["score"], "evaluation": evaluation, "first_seen": first_seen}
 
 
-def list_jobs(cv_hash: str | tuple[str, ...], min_score: int, gone_days: int = 0,
-              today: str | None = None) -> list[dict]:
-    """Jobs for the window: saved under the current key (or any of several: read by the model or only sorted) at or
-    above the threshold, best first. With gone_days, also jobs their source stopped listing in the last gone_days
-    days (gone_at says since when)."""
+def list_jobs(cv_hash: str, min_score: int, gone_days: int = 0, today: str | None = None) -> list[dict]:
+    """Jobs for the window: with a card under the current key at or above the threshold, best first. With
+    gone_days, also jobs their source stopped listing in the last gone_days days (gone_at says since when)."""
     since = (date.fromisoformat(today) if today else date.today()) - timedelta(days=gone_days)
-    keys, marks = _keys(cv_hash)
     with _connect() as conn:
         rows = conn.execute(
             f"""SELECT {JOB_FIELDS}, evaluation, first_seen, active, gone_at FROM jobs
                 WHERE (active = 1 OR (? > 0 AND gone_at >= ?)) AND hidden = 0 AND status IS NULL
-                  AND cv_hash IN ({marks}) AND score >= ?
+                  AND cv_hash = ? AND score >= ?
                 ORDER BY score DESC, published DESC""",
-            (gone_days, since.isoformat(), *keys, min_score),
+            (gone_days, since.isoformat(), cv_hash, min_score),
         ).fetchall()
         # A gone job that is listed again under another link (a repost, or another site) is not shown twice
         listed = {same_job_key(r["company"], r["title"]) for r in conn.execute(

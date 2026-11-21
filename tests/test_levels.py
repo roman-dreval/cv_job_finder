@@ -71,35 +71,30 @@ def test_the_site_names_levels_its_own_way():
     assert levels.of_site("") == set() and levels.of_site("Something new") == set()
 
 
-def test_your_level_in_the_title_is_your_group():
-    assert levels.group(job("Junior Python Developer"), BEGINNER) == levels.MINE
-    assert levels.group(job("Junior / Medior Software Developer"), BEGINNER) == levels.MINE  # any of them is yours
-    assert levels.group(job("Senior Python Developer"), BEGINNER) == levels.OTHER
-    assert levels.group(job("Senior Python Developer"), Settings(levels=["senior"])) == levels.MINE
-    assert levels.group(job("Junior Python Developer"), Settings(levels=["senior"])) == levels.OTHER
+def test_your_level_in_the_title_fits():
+    assert levels.fits(job("Junior Python Developer"), BEGINNER)
+    assert levels.fits(job("Junior / Medior Software Developer"), BEGINNER)  # any of them is yours
+    assert not levels.fits(job("Senior Python Developer"), BEGINNER)
+    assert levels.fits(job("Senior Python Developer"), Settings(levels=["senior"]))
+    assert not levels.fits(job("Junior Python Developer"), Settings(levels=["senior"]))
 
 
-def test_a_title_without_a_level_on_a_board_for_beginners_stays_listed():
-    assert levels.group(job("Software Engineer – Backend"), BEGINNER) == levels.UNKNOWN
-
-
-def test_a_beginner_gets_only_named_levels_from_general_boards():
-    plain = job("Software Engineer – Backend", source="We Work Remotely")
-    assert levels.group(plain, BEGINNER) == levels.OTHER  # written for experienced people
-    assert levels.group(plain, Settings(levels=["junior", "mid"])) == levels.UNKNOWN
-    assert levels.group(job("Junior Developer", source="We Work Remotely"), BEGINNER) == levels.MINE
+def test_a_job_that_names_no_level_is_nobodys():
+    for source in ("junior.guru", "We Work Remotely"):
+        assert not levels.fits(job("Software Engineer – Backend", source), BEGINNER)
+        assert not levels.fits(job("Software Engineer – Backend", source), Settings(levels=["mid"]))
 
 
 def test_the_sites_own_level_counts_when_the_title_names_none():
-    assert levels.group(job("Backend Developer", "Himalayas", "Entry-level"), BEGINNER) == levels.MINE
-    assert levels.group(job("Backend Developer", "Himalayas", "Entry-level, Mid-level"), BEGINNER) == levels.MINE
-    assert levels.group(job("Backend Developer", "Himalayas", "Mid-level"), BEGINNER) == levels.OTHER
-    assert levels.group(job("Backend Developer", "Himalayas", "Mid-level"), Settings(levels=["mid"])) == levels.MINE
-    assert levels.group(job("Senior Backend Developer", "Himalayas", "Entry-level"), BEGINNER) == levels.OTHER
+    assert levels.fits(job("Backend Developer", "Himalayas", "Entry-level"), BEGINNER)
+    assert levels.fits(job("Backend Developer", "Himalayas", "Entry-level, Mid-level"), BEGINNER)
+    assert not levels.fits(job("Backend Developer", "Himalayas", "Mid-level"), BEGINNER)
+    assert levels.fits(job("Backend Developer", "Himalayas", "Mid-level"), Settings(levels=["mid"]))
+    assert not levels.fits(job("Senior Backend Developer", "Himalayas", "Entry-level"), BEGINNER)
 
 
 def test_no_levels_in_the_settings_count_as_junior():
-    assert levels.group(job("Junior Developer"), Settings(levels=[])) == levels.MINE
+    assert levels.fits(job("Junior Developer"), Settings(levels=[]))
 
 
 def test_where_the_level_comes_from():
@@ -166,15 +161,13 @@ def test_more_words_that_only_look_like_a_level(title):
 ])
 def test_an_ad_that_welcomes_beginners_is_for_them(text):
     plain = replace(job("Python Developer"), description=text)
-    assert levels.group(plain, BEGINNER) == levels.MINE
-    assert levels.group(replace(plain, source="We Work Remotely"), BEGINNER) == levels.MINE
+    assert levels.fits(plain, BEGINNER) and levels.fits(replace(plain, source="We Work Remotely"), BEGINNER)
+    assert not levels.fits(plain, Settings(levels=["mid"]))
     assert levels.describe(plain).startswith("Intern, junior: the ad says «")
 
 
 def test_the_title_and_the_site_say_more_than_the_text():
     text = "This role is ideal for recent graduates."
-    assert levels.group(replace(job("Senior Python Developer"), description=text), BEGINNER) == levels.OTHER
-    site = replace(job("Python Developer", "Himalayas", "Mid-level"), description=text)
-    assert levels.group(site, BEGINNER) == levels.OTHER
-    assert levels.group(replace(job("Python Developer"), description="We build great things."), BEGINNER) == \
-        levels.UNKNOWN
+    assert not levels.fits(replace(job("Senior Python Developer"), description=text), BEGINNER)
+    assert not levels.fits(replace(job("Python Developer", "Himalayas", "Mid-level"), description=text), BEGINNER)
+    assert not levels.fits(replace(job("Python Developer"), description="We build great things."), BEGINNER)

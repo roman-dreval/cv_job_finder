@@ -20,8 +20,7 @@ def app():
 
 
 def filled(**overrides):
-    values = dict(cv_path="cv.md", skills=["Python"], main_skill="Python", languages={"English": "B2"},
-                  education="studying", experience="none", areas=["Backend"])
+    values = dict(cv_path="cv.md", skills=["Python"], main_skill="Python")
     return Settings(**{**values, **overrides})
 
 
@@ -33,14 +32,11 @@ def test_no_settings_until_saved():
 
 
 def test_missing_lists_required_fields_in_order():
-    assert settings.missing(Settings()) == ["cv_path", "skills", "main_skill", "areas", "education", "experience",
-                                            "languages"]  # junior by default
+    assert settings.missing(Settings()) == ["cv_path", "skills", "main_skill"]  # junior by default
     assert settings.missing(filled()) == []
     assert settings.missing(filled(main_skill="Java")) == ["main_skill"]  # not one of the skills
     assert settings.missing(filled(levels=[])) == ["levels"]
     assert settings.missing(filled(levels=["expert"])) == ["levels"]
-    assert settings.missing(filled(languages={"English": "B2", "Czech": ""})) == ["languages"]  # a level is required
-    assert settings.missing(filled(languages={})) == ["languages"]
 
 
 def test_old_settings_load_without_errors():
@@ -50,7 +46,7 @@ def test_old_settings_load_without_errors():
                      "needs_permit": False, "min_score": 5, "stale_days": 14, "stale_job_days": 21})
     s = settings.load()
     assert (s.cv_path, s.skills, s.city, s.remote) == ("cv.md", ["Python"], "Brno", False)
-    assert settings.missing(s) == ["main_skill", "areas", "education", "experience", "languages"]
+    assert settings.missing(s) == ["main_skill"]
 
 
 def test_guess_main_skill():
@@ -60,23 +56,13 @@ def test_guess_main_skill():
     assert settings.guess_main_skill([], text) == ""
 
 
-def test_the_profile_is_required():
-    assert settings.missing(filled()) == []
-    assert settings.missing(filled(education="", experience="", areas=[])) == ["areas", "education", "experience"]
-    assert settings.missing(filled(education="college", areas=["Gardening"])) == ["areas", "education"]
-
-
-def test_areas_are_guessed_from_the_skills():
-    assert settings.guess_areas(["Python", "FastAPI", "SQL", "Docker", "Git"]) == ["Backend"]
-    assert settings.guess_areas(["React", "TypeScript", "Pandas/NumPy"]) == ["Frontend", "Data / analytics"]
-    assert settings.guess_areas(["C/C++", "Embedded", "Linux"]) == ["Embedded / hardware"]
-    assert settings.guess_areas(["Git", "Agile/Scrum"]) == []
-
-
-def test_the_wizard_prefill_guesses_areas(tmp_path):
-    cv = tmp_path / "cv.md"
-    cv.write_text("Python and FastAPI developer", encoding="utf-8")
-    assert settings.initial(cv).areas == ["Backend"]
+def test_settings_of_1_7_load_without_their_ai_profile():
+    # 1.4–1.7 saved a profile for the AI: education, experience, languages, areas, the model
+    db.put_settings({"cv_path": "cv.md", "skills": ["Python"], "main_skill": "Python", "levels": ["junior"],
+                     "languages": {"English": "B2"}, "education": "studying", "experience": "none",
+                     "areas": ["Backend"], "model": "", "show_other": True, "min_tags": 1})
+    s = settings.load()
+    assert s == filled(levels=["junior"]) and settings.missing(s) == []
 
 
 def test_detect_skills_ignores_everyday_words():
@@ -93,8 +79,6 @@ def test_detect_skills_ignores_everyday_words():
 
 def test_canonical_skill_and_language_names():
     assert settings.skill_name("python") == "Python" and settings.skill_name("Kotlin MP") == "Kotlin MP"
-    assert settings.language_name("  english ") == "English"
-    assert settings.language_name("vietnamese") == "Vietnamese"
 
 
 def test_read_cv_text_from_markdown_and_pdf(tmp_path, app):
@@ -123,8 +107,7 @@ def test_detect_skills_skips_non_technical_groups():
 def test_initial_prefills_cv_skills_and_main_skill(tmp_path):
     cv = tmp_path / "master_cv.md"
     cv.write_text("Docker and Python", encoding="utf-8")
-    assert settings.initial(cv) == Settings(cv_path=str(cv), skills=["Python", "Docker"], main_skill="Python",
-                                            areas=["Backend"])
+    assert settings.initial(cv) == Settings(cv_path=str(cv), skills=["Python", "Docker"], main_skill="Python")
     assert settings.initial(tmp_path / "none.md") == Settings()
 
 
@@ -166,7 +149,7 @@ def test_the_copy_follows_the_file(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "read_cv_text", real)
     edit(cv, "Python and SQL developer")  # edited in its own program
     s, note = settings.sync_cv(s)
-    assert note == settings.CV_CHANGED == "your CV changed, so the verdicts follow the new version"
+    assert note == settings.CV_CHANGED == "your CV file changed: its new version is used"
     assert settings.cv_text(s) == "Python and SQL developer"
 
 

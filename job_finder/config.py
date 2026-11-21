@@ -19,7 +19,7 @@ def data_dir(frozen: bool, environ) -> Path:
 
 
 def lock_path(environ) -> Path:
-    """One "already open" lock per user: the sources and the installed app never run at once with one model."""
+    """One "already open" lock per user: the sources and the installed app never run at once on one database."""
     if environ.get("JOB_FINDER_DATA"):
         return Path(environ["JOB_FINDER_DATA"]) / "job_finder.lock"
     return Path(environ.get("LOCALAPPDATA") or Path.home()) / "Job Finder" / "job_finder.lock"
@@ -28,7 +28,7 @@ def lock_path(environ) -> Path:
 DATA_DIR = data_dir(FROZEN, os.environ)
 LOCK_PATH = lock_path(os.environ)
 CV_PATH = DATA_DIR / "master_cv.md"  # if it exists, the first-run wizard offers it as the CV
-CV_COPY = DATA_DIR / "cv.md"  # the text of the chosen CV: scoring reads it, the file itself only when it changes
+CV_COPY = DATA_DIR / "cv.md"  # the text of the chosen CV: the card reads it, the file itself only when it changes
 DB_PATH = DATA_DIR / "jobs.db"
 LOG_PATH = DATA_DIR / "job_finder.log"
 ICON_PATH = APP_DIR / "job_finder" / "icon.ico"
@@ -44,14 +44,6 @@ UPDATE_DIR = DATA_DIR / "update"  # the downloaded setup of the next version, re
 # While the app runs (also hidden in the tray) it looks for new jobs this often
 AUTO_REFRESH_HOURS = 3
 
-# The model doesn't start reading more ads than this by itself (at start or every few hours): the user starts it.
-# The list doesn't wait for it: the program sorts every job at once (spec section 28.4)
-BIG_PASS_JOBS = 40
-SECONDS_PER_JOB = 24  # one ad read by the model on a mid-range GPU, for the "about N min" estimates
-
-# Jobs older than this by the site's date are not read by the model: the default 30-day freshness filter hides them
-OLD_JOB_DAYS = 30
-
 # Sources that return their whole list: a job missing from them was probably taken down. Not junior.guru: it
 # only shows jobs from other sites (jobs.cz, LinkedIn, StartupJobs) and drops some while they are still open
 FULL_LIST_SOURCES = ("Jobicy", "Úřad práce")
@@ -62,28 +54,14 @@ GONE_DAYS = 7
 # Titles there are profession classes ("Vývojáři softwaru"): the same company and title can be a different job
 NO_TWIN_SOURCES = ("Úřad práce",)
 
-# Boards that list jobs open to beginners: a job there that names no level stays in a beginner's list. On any other
-# board an ad that doesn't say "junior" is written for experienced people (spec section 28.1)
-JUNIOR_BOARDS = ("junior.guru",)
-
-# LM Studio
-LMS_HOME = Path.home() / ".lmstudio"
-LMS_EXE = LMS_HOME / "bin" / "lms.exe"
-LM_PORT = 1234
-LM_URL = f"http://localhost:{LM_PORT}/v1"
-MODEL = "google/gemma-4-12b"  # graphics cards with 10 GB and more (spec section 24)
-SMALL_MODEL = "google/gemma-4-e4b"  # smaller cards: weaker, the verdicts may differ a bit
-MODEL_ID = "job-finder"  # identifier of the loaded model in LM Studio and in the API
-CONTEXT_LENGTH = 8192
-MAX_DESCRIPTION_CHARS = 8000
-
 # Sources
 HTTP_TIMEOUT = 30
 JUNIORGURU_URL = "https://junior.guru/api/jobs.csv"
 HIMALAYAS_URL = "https://himalayas.app/jobs/api/search"
 # The search word (the main skill) and the seniority (the levels) come from the settings
 HIMALAYAS_PARAMS = {"country": "CZ", "sort": "recent"}
-HIMALAYAS_SENIORITY = {"intern": ["Entry-level"], "junior": ["Entry-level", "Mid-level"],
+# Only the levels the list shows: its ten pages go to them (for junior, Mid-level took 210 of 250 jobs)
+HIMALAYAS_SENIORITY = {"intern": ["Entry-level"], "junior": ["Entry-level"],
                        "mid": ["Mid-level", "Senior"], "senior": ["Senior"], "lead": ["Senior", "Manager"]}
 # Dictionary names that the general rule (the part before "/", without " (any)") would turn into a poor search word
 HIMALAYAS_QUERY = {"C#/.NET": "C#", "C/C++": "C++", "CI/CD": "CI/CD"}

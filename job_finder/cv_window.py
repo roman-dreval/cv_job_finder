@@ -67,7 +67,7 @@ class CvWindow(QDialog):
             self.modified_label.setText("—")
             self.open_button.setEnabled(False)
             copy = settings.saved_copy()
-            if copy.strip():  # the scoring goes on with it
+            if copy.strip():  # the app goes on with it
                 self.path_label.setText(f"{self.path} (can't be read: {error}; showing the saved copy)")
                 self.body.setPlainText(copy)
             else:

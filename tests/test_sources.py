@@ -198,7 +198,7 @@ def test_same_job_key_ignores_case_and_spaces():
     assert sources.same_job_key(" ACME ", "Python  Dev") == sources.same_job_key("acme", "python dev")
 
 
-SETTINGS = Settings(cv_path="cv.md", skills=["Python"], main_skill="Python", languages={"English": "B2"})
+SETTINGS = Settings(cv_path="cv.md", skills=["Python"], main_skill="Python")
 
 
 def test_juniorguru_filters_by_chosen_city():
@@ -219,7 +219,7 @@ def test_himalayas_searches_main_skill_with_level_seniority(monkeypatch):
     monkeypatch.setattr(sources.time, "sleep", lambda seconds: None)
     sources.fetch_himalayas("C#/.NET", ["intern", "junior"])
     assert [(c["q"], c["page"]) for c in calls] == [("C#", page) for page in range(1, 11)]  # one search, 10 pages
-    assert {c["seniority"] for c in calls} == {"Entry-level,Mid-level"}  # merged, no repeats, in order
+    assert {c["seniority"] for c in calls} == {"Entry-level"}  # merged, no repeats: only the levels the list shows
     calls.clear()
     sources.fetch_himalayas("Kotlin Multiplatform", ["senior", "lead"])  # a skill typed by hand: searched as written
     assert {(c["q"], c["seniority"]) for c in calls} == {("Kotlin Multiplatform", "Senior,Manager")}

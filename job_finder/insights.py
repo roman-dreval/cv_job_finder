@@ -1,4 +1,5 @@
-"""Insights tab: which requirements the jobs ask for most often and which ones you lack (spec section 13)."""
+"""Insights tab: which technologies the jobs of the list name most often and which ones you lack (spec sections
+13, 29). The dictionary of requirements is also how the app finds technologies in a CV or an ad."""
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -135,11 +136,10 @@ def pattern(name: str) -> re.Pattern:
 
 @dataclass
 class Insights:
-    total: int                            # evaluated jobs counted
-    missing: list[tuple[str, int]]        # (requirement, jobs where the model listed it under Missing)
-    required: list[tuple[str, int, int]]  # (requirement, jobs that ask for it, of them counted as yours)
-    in_cv: set[str]                       # requirements matching the skills in the settings
-    unknown: int                          # "missing" items that match no requirement
+    total: int                            # jobs counted: the ones in the list
+    missing: list[tuple[str, int]]        # (technology, jobs naming it) not among the user's skills
+    required: list[tuple[str, int, int]]  # (technology, jobs naming it, of them counted as the user's)
+    in_cv: set[str]                       # technologies matching the skills in the settings
 
 
 def _top(counter: Counter) -> list[tuple[str, int]]:
@@ -147,21 +147,11 @@ def _top(counter: Counter) -> list[tuple[str, int]]:
     return sorted(counter.items(), key=lambda item: (-item[1], item[0]))[:TOP]
 
 
-def analyze(evaluations: list[dict], cv_skills: list[str]) -> Insights:
-    """Count requirements over the model's have / missing lists; each job gives a requirement at most one point."""
-    in_cv = set().union(*(find(skill) for skill in cv_skills))
-    missing, required, yours = Counter(), Counter(), Counter()
-    unknown = 0
-    for evaluation in evaluations:
-        lacking = set()
-        for item in evaluation.get("missing") or []:
-            found = find(item)
-            lacking |= found
-            unknown += not found
-        having = set().union(*(find(item) for item in evaluation.get("have") or []))
-        missing.update(lacking - in_cv)  # what the CV already lists is a lack of experience, not a gap
-        required.update(lacking | having)
-        yours.update(having)
-    return Insights(total=len(evaluations), missing=_top(missing),
-                    required=[(name, count, yours[name]) for name, count in _top(required)],
-                    in_cv=in_cv, unknown=unknown)
+def analyze(found: list[set[str]], skills: list[str]) -> Insights:
+    """Count the technologies each job of the list names (spec section 29): how often each is asked for, and which
+    of them the user's skills lack; each job gives a technology at most one point."""
+    in_cv = set().union(*(find(skill) for skill in skills))
+    named = Counter(name for names in found for name in names)
+    return Insights(total=len(found), missing=_top(Counter({n: c for n, c in named.items() if n not in in_cv})),
+                    required=[(name, count, count if name in in_cv else 0) for name, count in _top(named)],
+                    in_cv=in_cv)

@@ -12,7 +12,7 @@ COLORS = {
     "accent": "#16a34a",       # "Refresh" and "Open job" buttons, progress bar
     "accent_hover": "#15803d",
     "accent_soft": "#1e3a2b",  # selected row
-    "alt": "#272a33",          # alternating rows, the "Why this score" block
+    "alt": "#272a33",          # alternating rows
     "link": "#4ade80",         # links in the "My CV" window
     "notice_bg": "#3a2f12",    # yellow "You already applied" notice
     "notice_text": "#fcd34d",
@@ -20,23 +20,16 @@ COLORS = {
 
 GAP = 12  # one spacing: from the window edges and between blocks
 
-# Marker colors in the detail lists: ✓ you have, ✕ missing, ! risks
-LIST_COLORS = {"have": "#4ade80", "missing": "#f87171", "risks": "#fbbf24"}
-
-# Band colors: (background, text). The groups by level (spec section 28): green = the user's level, blue = no
-# level named, grey = another level; the names below them: verdicts of 1.4–1.6 (spec section 21.5)
-VERDICT_COLORS = {"Your level": ("#14532d", "#4ade80"), "Level not named": ("#0c4a6e", "#7dd3fc"),
-                  "Another level": ("#2d3039", "#9ca3af"),
-                  "Strong fit": ("#14532d", "#4ade80"), "Worth a try": ("#0c4a6e", "#7dd3fc"),
-                  "Stretch": ("#3a2f12", "#fcd34d"), "Out of reach": ("#4c1d1d", "#fca5a5"),
-                  "Other area": ("#2d3039", "#9ca3af")}
-MATCH_COLORS = {"yes": "#4ade80", "similar": "#fbbf24", "no": "#f87171"}
+# Green for what you have, red for what you don't: the Insights bars, the number of your skills in the list
+LIST_COLORS = {"have": "#4ade80", "missing": "#f87171"}
+# The technologies in a job's description: in your CV or not
+MATCH_COLORS = {"yes": "#4ade80", "no": "#f87171"}
 
 # Application status colors: (pill background, text color) for waiting, accepted, rejected
 STATUS_COLORS = {"applied": ("#0c4a6e", "#7dd3fc"), "accepted": ("#14532d", "#4ade80"),
                  "rejected": ("#7f1d1d", "#fca5a5")}
 
-# Score colors: (pill background, text color)
+# Score colors of older versions (an application keeps its score): (pill background, text color)
 _GOOD = ("#14532d", "#4ade80")
 _OK = ("#0c4a6e", "#7dd3fc")
 _MAYBE = ("#713f12", "#fcd34d")

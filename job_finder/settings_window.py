@@ -1,4 +1,5 @@
-"""The first-run wizard and the Settings window (spec section 15): the same three pages, as steps or by a side menu."""
+"""The first-run wizard and the Settings window (spec sections 15, 29): the same two pages, as steps or by a side
+menu."""
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -10,35 +11,21 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFil
 
 from job_finder import settings, style
 from job_finder.flow_layout import FlowLayout
-from job_finder.ready_window import ReadyPanel
 from job_finder.settings import Settings
 from job_finder.window import _label
 
 PAGES = {  # page: title, one-line hint
-    "cv": ("Your CV", "The file the AI compares jobs with, and the skills a job must mention to be scored."),
-    "search": ("What you're looking for", "The kind of work you want, where and at what level."),
-    "languages": ("About you", "Jobs that ask for a degree, years of experience or a language level you don't "
-                               "have are marked Out of reach."),
+    "cv": ("Your CV", "The list shows the jobs whose ad names your main skill; the Tags column counts your other "
+                      "skills in it."),
+    "search": ("What you're looking for", "Where you want to work and at what level: the list shows only the jobs "
+                                          "of your levels."),
 }
-WELCOME = ("Job Finder collects fresh jobs from several sites, keeps the ones that mention your skills and has a "
-           "local AI model score each of them against your CV.\n\n"
+WELCOME = ("Job Finder collects fresh jobs from several sites and lists the ones for you: their ad names your main "
+           "skill, like Python, and your level, like Intern or Junior.\n\n"
            "Answer a few questions, it takes about a minute. You can change everything later in Settings.")
 # Wizard steps after Welcome: the page and the required fields that keep "Next" disabled until filled
-STEPS = [("", ()), ("cv", ("cv_path", "skills", "main_skill")), ("search", ("areas", "levels")),
-         ("languages", ("education", "experience", "languages"))]
-MISSING_TEXT = {"cv_path": "a CV file", "skills": "skills", "main_skill": "the main skill", "areas": "an area",
-                "levels": "a level", "education": "your education", "experience": "your experience",
-                "languages": "a language"}
-
-
-def _choice(options: dict[str, str]) -> QComboBox:
-    """A drop-down of options (key: label) that starts with "Choose…" until one is picked."""
-    box = QComboBox()
-    box.addItem("Choose…", "")
-    for key, label in options.items():
-        box.addItem(label, key)
-    box.setFixedWidth(240)
-    return box
+STEPS = [("", ()), ("cv", ("cv_path", "skills", "main_skill")), ("search", ("levels",))]
+MISSING_TEXT = {"cv_path": "a CV file", "skills": "skills", "main_skill": "the main skill", "levels": "a level"}
 
 
 def _text(name: str, text: str) -> QLabel:
@@ -71,36 +58,6 @@ def _buttons_without_enter(dialog: QDialog) -> None:
     # Enter in a text field (adding a skill) must not press "Next" or "Save"
     for button in dialog.findChildren(QPushButton):
         button.setAutoDefault(False)
-
-
-class LanguageRow(QWidget):
-    """One language: a name (from the list or typed in), its level and a button that removes the row."""
-
-    def __init__(self, name: str, level: str):
-        super().__init__()
-        self.name_box = QComboBox()
-        self.name_box.setEditable(True)
-        self.name_box.addItems(settings.LANGUAGES)
-        self.name_box.lineEdit().setPlaceholderText("Language")
-        self.name_box.setCurrentIndex(-1)
-        self.name_box.setEditText(name)
-        self.name_box.setFixedWidth(180)
-        self.level_box = QComboBox()
-        self.level_box.addItems(settings.LANGUAGE_LEVELS)
-        self.level_box.setPlaceholderText("Level")
-        self.level_box.setCurrentIndex(settings.LANGUAGE_LEVELS.index(level) if level in settings.LANGUAGE_LEVELS
-                                       else -1)
-        self.level_box.setFixedWidth(100)
-        self.remove_button = QToolButton()
-        self.remove_button.setText("×")
-        self.remove_button.setObjectName("rowX")
-        self.remove_button.setToolTip("Remove this language")
-        box = QHBoxLayout(self)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(self.name_box)
-        box.addWidget(self.level_box)
-        box.addWidget(self.remove_button)
-        box.addStretch(1)
 
 
 class SettingsForm(QObject):
@@ -151,43 +108,12 @@ class SettingsForm(QObject):
         level_row = _row(*self.level_buttons.buttons())
         level_row.layout().setSpacing(0)
 
-        self.area_buttons = QButtonGroup(self)
-        self.area_buttons.setExclusive(False)  # several areas at once
-        self.areas_box = QWidget()
-        areas_flow = FlowLayout(self.areas_box)
-        for index, area in enumerate(settings.AREAS):
-            button = QPushButton(area)
-            button.setCheckable(True)
-            button.setObjectName("toggleChip")
-            self.area_buttons.addButton(button, index)
-            areas_flow.addWidget(button)
-        self.area_buttons.buttonToggled.connect(self._area_toggled)
-        self.education_box = _choice(settings.EDUCATION)
-        self.education_box.currentIndexChanged.connect(self._profile_changed)
-        self.experience_box = _choice(settings.EXPERIENCE)
-        self.experience_box.currentIndexChanged.connect(self._profile_changed)
-
-        self.language_rows: list[LanguageRow] = []
-        self.languages_box = QWidget()
-        languages_layout = QVBoxLayout(self.languages_box)
-        languages_layout.setContentsMargins(0, 0, 0, 0)
-        languages_layout.setSpacing(6)
-        self.rows_layout = QVBoxLayout()
-        self.rows_layout.setSpacing(6)
-        languages_layout.addLayout(self.rows_layout)
-        self.add_language_button = QPushButton("+ Add language")
-        self.add_language_button.setObjectName("link")
-        self.add_language_button.clicked.connect(self.add_empty_language)
-        languages_layout.addWidget(self.add_language_button, 0, Qt.AlignLeft)
-
         self.rows = {  # page: (caption, widget) rows on its grid
             "cv": [("File", self.file_box), ("Skills", self.chips_box), ("Main skill", self.main_skill_box),
                    ("", _text("muted", "Searched for on the remote job sites"))],
-            "search": [("Areas", self.areas_box), ("", _text("muted", "Jobs in other areas are kept aside")),
-                       ("City", self.city_box), ("", self.remote_check), ("Level", level_row),
-                       ("", _text("muted", "You can pick several"))],
-            "languages": [("Education", self.education_box), ("Experience", self.experience_box),
-                          ("", _text("muted", "Commercial work experience")), ("Spoken", self.languages_box)],
+            "search": [("City", self.city_box), ("", self.remote_check), ("Level", level_row),
+                       ("", _text("muted", "You can pick several. Other names count too: trainee, stáž, absolvent, "
+                                           "graduate, entry-level, Engineer I…"))],
         }
 
     def page(self, name: str) -> QWidget:
@@ -208,7 +134,7 @@ class SettingsForm(QObject):
         grid.setColumnStretch(1, 1)
         for row, (caption, widget) in enumerate(self.rows[name]):
             label = _text("metaKey", caption)
-            if widget in (self.file_box, self.chips_box, self.languages_box, self.areas_box):  # may grow: top line
+            if widget in (self.file_box, self.chips_box):  # may grow: top line
                 label.setContentsMargins(0, 7, 0, 0)
                 grid.addWidget(label, row, 0, Qt.AlignTop)
             else:
@@ -231,33 +157,14 @@ class SettingsForm(QObject):
         for index, level in enumerate(settings.LEVELS):
             self.level_buttons.button(index).setChecked(level in s.levels)
         self.level_buttons.blockSignals(False)
-        self.area_buttons.blockSignals(True)
-        for index, area in enumerate(settings.AREAS):
-            self.area_buttons.button(index).setChecked(area in s.areas)
-        self.area_buttons.blockSignals(False)
-        for box, value in ((self.education_box, s.education), (self.experience_box, s.experience)):
-            box.blockSignals(True)
-            box.setCurrentIndex(max(box.findData(value), 0))
-            box.blockSignals(False)
-        for row in list(self.language_rows):
-            self.remove_language(row)
-        for name, level in s.languages.items():
-            self.add_language(name, level)
         self.changed.emit()
 
     def values(self) -> Settings:
-        languages = {}
-        for row in self.language_rows:  # the same language twice: the last row wins
-            languages[settings.language_name(row.name_box.currentText())] = row.level_box.currentText()
         return replace(self.saved, cv_path=self.cv_path, skills=self.skill_chips(),
                        main_skill=self.main_skill_box.currentText(),
                        city=self.city_box.currentText(), remote=self.remote_check.isChecked(),
                        levels=[level for index, level in enumerate(settings.LEVELS)
-                               if self.level_buttons.button(index).isChecked()],
-                       languages=languages, education=self.education_box.currentData() or "",
-                       experience=self.experience_box.currentData() or "",
-                       areas=[area for index, area in enumerate(settings.AREAS)
-                              if self.area_buttons.button(index).isChecked()])
+                               if self.level_buttons.button(index).isChecked()])
 
     def missing(self) -> list[str]:
         """Required fields still empty; a CV file that can't be read counts as not chosen."""
@@ -284,11 +191,6 @@ class SettingsForm(QObject):
             # Edited skills are not thrown away silently, e.g. when a moved CV is picked again
             if found and set(found) != set(self._skills) and (not self._skills or self.confirm_replace_skills()):
                 self._set_skills(found, self.main_skill_box.currentText())
-            if not any(button.isChecked() for button in self.area_buttons.buttons()):  # a first guess to correct
-                self.area_buttons.blockSignals(True)
-                for area in settings.guess_areas(found):
-                    self.area_buttons.button(settings.AREAS.index(area)).setChecked(True)
-                self.area_buttons.blockSignals(False)
         self.changed.emit()
 
     def _read_cv(self) -> bool:
@@ -313,7 +215,7 @@ class SettingsForm(QObject):
         return True
 
     def with_cv_copy(self, s: Settings) -> Settings:
-        """The settings to save, with the CV's text copied for the scoring (spec section 20.5)."""
+        """The settings to save, with the CV's text copied for the card (spec section 20.5)."""
         return settings.store_cv(s, self.cv_text) if self.cv_readable and self.cv_text.strip() else s
 
     def skill_chips(self) -> list[str]:
@@ -326,17 +228,8 @@ class SettingsForm(QObject):
         return answer == QMessageBox.Yes
 
     def missing_text(self) -> str:
-        """What is still needed, in words; for languages, whether a name or a level is missing."""
-        parts = []
-        for name in self.missing():
-            rows = [(row.name_box.currentText().strip(), row.level_box.currentText()) for row in self.language_rows]
-            if name != "languages" or not rows:
-                parts.append(MISSING_TEXT[name])
-                continue
-            if any(not language for language, _ in rows):
-                parts.append("a language name")
-            if any(language and not level for language, level in rows):
-                parts.append("language levels")
+        """What is still needed, in words."""
+        parts = [MISSING_TEXT[name] for name in self.missing()]
         return "Still needed: " + ", ".join(parts) if parts else ""
 
     def add_skill(self) -> None:
@@ -385,50 +278,22 @@ class SettingsForm(QObject):
 
     # What you're looking for
 
-    def _area_toggled(self, button: QPushButton, checked: bool) -> None:
-        self.changed.emit()
-
-    def _profile_changed(self, index: int) -> None:
-        self.changed.emit()
-
     def _level_toggled(self, button: QPushButton, checked: bool) -> None:
         if not checked and not any(b.isChecked() for b in self.level_buttons.buttons()):
             button.setChecked(True)  # at least one level stays chosen
             return
         self.changed.emit()
 
-    # Languages
-
-    def add_empty_language(self) -> None:
-        self.add_language("", "")
-
-    def add_language(self, name: str, level: str) -> None:
-        row = LanguageRow(name, level)
-        row.name_box.currentTextChanged.connect(self.changed)
-        row.level_box.currentIndexChanged.connect(self.changed)
-        row.remove_button.clicked.connect(partial(self.remove_language, row))
-        self.language_rows.append(row)
-        self.rows_layout.addWidget(row)
-        self.changed.emit()
-
-    def remove_language(self, row: LanguageRow, _checked: bool = False) -> None:
-        self.language_rows.remove(row)
-        row.hide()
-        row.deleteLater()  # not right away: its own button may be the one clicked
-        self.changed.emit()
-
-
 class Wizard(QDialog):
-    """First run: Welcome, (AI model), Your CV, What you're looking for, Languages; one column with a progress bar.
-    model: LM Studio or this model is missing, so a step to get them comes after Welcome."""
+    """First run: Welcome, Your CV, What you're looking for; one column with a progress bar."""
 
-    def __init__(self, s: Settings, model: str | None = None, parent=None):
+    def __init__(self, s: Settings, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Job Finder — setup")
         self.setStyleSheet(style.STYLESHEET)
         self.resize(660, 600)
         self.step = 0
-        self.steps = [STEPS[0], *([("model", ())] if model else []), *STEPS[1:]]
+        self.steps = STEPS
         self.form = SettingsForm(self)
         self.step_label = _label("muted")
         self.bar = QProgressBar()
@@ -445,8 +310,6 @@ class Wizard(QDialog):
         self.pages = QStackedWidget()
         self.pages.setObjectName("details")
         self.pages.addWidget(welcome)
-        if model:
-            self.pages.addWidget(ReadyPanel(model, "AI model"))
         for name, _ in STEPS[1:]:
             self.pages.addWidget(self.form.page(name))
         self.back_button = QPushButton("Back")
@@ -500,7 +363,7 @@ class Wizard(QDialog):
 
 
 class SettingsDialog(QDialog):
-    """Settings: a side menu with the three pages; Save never scores the jobs again (spec section 23)."""
+    """Settings: a side menu with the two pages."""
 
     def __init__(self, s: Settings, parent=None):
         super().__init__(parent)
@@ -552,18 +415,17 @@ class SettingsDialog(QDialog):
         self.missing_label.setText(self.form.missing_text())
 
     def save(self) -> None:
-        """Nothing is scored again (spec section 23): the main window counts the verdicts with these settings."""
+        """The main window counts the cards again with these settings (spec section 29)."""
         settings.save(self.form.with_cv_copy(self.form.values()))
         self.accept()
 
 
-def first_run(cv: Path, model: str | None = None) -> bool:
-    """Show the wizard when settings are missing or incomplete; False if it was closed before the end. model: LM
-    Studio or this model is missing, the wizard helps to get them."""
+def first_run(cv: Path) -> bool:
+    """Show the wizard when settings are missing or incomplete; False if it was closed before the end."""
     saved = settings.load()
     if saved is not None and not settings.missing(saved):
         return True
-    wizard = Wizard(saved or settings.initial(cv), model)
+    wizard = Wizard(saved or settings.initial(cv))
     if wizard.exec() != QDialog.Accepted:
         return False
     settings.save(wizard.form.with_cv_copy(wizard.values()))

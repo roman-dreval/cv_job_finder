@@ -10,8 +10,7 @@ from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from job_finder import config, db, installer, llm, lmstudio, ready_window, settings, style
-from job_finder.settings import Settings
+from job_finder import config, db, installer, style
 from job_finder.settings_window import first_run
 from job_finder.window import MainWindow
 
@@ -61,26 +60,20 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(str(config.ICON_PATH)))
     style.apply_app_theme(app)
-    # A second launch: two windows would share one model, and closing one would unload it for the other
+    # A second launch: two windows would refresh the same database at once
     lock = acquire_lock(config.LOCK_PATH)
     if lock is None:
         if not tell_running_instance():  # it may be hidden in the tray: its window comes up
             QMessageBox.information(None, "Job Finder", "Job Finder is already open.")
         os._exit(0)
     db.init()
-    saved = settings.load()
-    model = llm.model_name(saved or Settings())
-    ready = lmstudio.everything_ready(model)
-    if not ready and saved is not None and not settings.missing(saved):
-        ready_window.ReadyDialog(model).exec()  # the setup is done, LM Studio or the model is missing
-    setup = saved is None or bool(settings.missing(saved))
-    if not first_run(config.CV_PATH, None if ready else model):  # the wizard's first step gets them
+    if not first_run(config.CV_PATH):
         os._exit(0)  # the wizard was closed: nothing is saved, the next start shows it again
-    window = MainWindow(score_now=setup)  # after Start search the first scoring starts right away
+    window = MainWindow()
     window.listen_for_launches(SERVER_NAME)
     window.show()
     code = app.exec()
-    # Exit right away without waiting for the background thread with the current model request
+    # Exit right away without waiting for the background thread's download
     os._exit(code)
 
 

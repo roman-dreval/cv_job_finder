@@ -1,15 +1,10 @@
-"""The level of a job and the group it falls into for the user (spec section 28.1): the level words of its title,
-else the level its site names, else what its text says about beginners. No judging: a job of another level is only
-kept apart, not thrown away."""
+"""The level of a job and whether it is the user's (spec section 29): the level words of its title, else the level
+its site names, else what its text says about beginners."""
 import re
 
-from job_finder import config
 from job_finder.settings import LEVELS, Settings
 from job_finder.sources import Job
 
-MINE, UNKNOWN, OTHER = "mine", "unknown", "other"
-RANK = {MINE: 2, UNKNOWN: 1, OTHER: 0}  # the order of the groups in the list: the higher, the nearer the top
-NAMES = {MINE: "Your level", UNKNOWN: "Level not named", OTHER: "Another level"}
 BEGINNER = {"intern", "junior"}
 # How a title names a level, in English, Czech, Slovak, German and Polish. Not "internal" or "interní" (an in-house
 # job), not "Mid Market" (a client's size), not a requisition number "JR-226156", not "Associate Manager"
@@ -78,18 +73,10 @@ def _levels(job: Job) -> tuple[set[str], str]:
     return set(), ""
 
 
-def group(job: Job, s: Settings) -> str:
-    """The job's group for the user's levels: MINE, UNKNOWN or OTHER. The title is the employer's own word, the
-    site's level the next best, then the ad's words about beginners."""
-    wanted = set(s.levels) or {"junior"}
-    found, _ = _levels(job)
-    if found & wanted:
-        return MINE
-    if found:
-        return OTHER
-    if wanted <= BEGINNER and job.source not in config.JUNIOR_BOARDS:
-        return OTHER  # a general board: an ad that doesn't say "junior" there is written for experienced people
-    return UNKNOWN
+def fits(job: Job, s: Settings) -> bool:
+    """Whether the job is of one of the user's levels. The title is the employer's own word, the site's level the
+    next best, then the ad's words about beginners; a job that names no level is nobody's."""
+    return bool(_levels(job)[0] & (set(s.levels) or {"junior"}))
 
 
 def describe(job: Job) -> str:
