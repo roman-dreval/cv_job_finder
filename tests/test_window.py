@@ -433,7 +433,7 @@ def test_english_window_texts(window):
     assert window.refresh_button.text() == "Refresh" and window.cv_button.text() == "My CV"
     headers = lambda table: [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]
     assert window.hide_gone_button.text() == "Hide removed"
-    assert headers(window.applied_table) == ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
+    assert headers(window.applied_table) == ["Applied", "Job", "Company", "Status", "Days waiting"]  # no Score
     assert [b.text() for b in (window.open_button, window.apply_button, window.hide_button,
                                window.unapply_button)] == ["Open job", "I applied", "Hide", "Back to found"]
 

@@ -18,7 +18,7 @@ from job_finder.flow_layout import FlowLayout
 from job_finder.settings import Settings
 from job_finder.worker import Worker, read_cv, scoring_key
 
-APPLIED_COLUMNS = ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
+APPLIED_COLUMNS = ["Applied", "Job", "Company", "Status", "Days waiting"]
 ROW_HEIGHT = 34  # a row of the lists
 STATUS_TEXT = {"applied": "Waiting", "accepted": "Accepted", "rejected": "Rejected"}
 REPOST_MARK = "↻ "  # before the title of a found job you already applied to
@@ -87,8 +87,8 @@ def _caption(text: str) -> QLabel:
     return label
 
 
-def _make_table(columns: list[str], center: int) -> QTableWidget:
-    """A table in the common style: whole-row selection, no grid; the center column (the number) is centered."""
+def _make_table(columns: list[str]) -> QTableWidget:
+    """A table in the common style (the applications): whole-row selection, no grid, the job column stretches."""
     table = QTableWidget(0, len(columns))
     table.setHorizontalHeaderLabels(columns)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -103,21 +103,7 @@ def _make_table(columns: list[str], center: int) -> QTableWidget:
     header.setSectionResizeMode(1, QHeaderView.Stretch)
     # Headers aligned to the same edge as the cell text
     header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-    table.horizontalHeaderItem(center).setTextAlignment(Qt.AlignCenter)
     return table
-
-
-def _score_item(row: dict) -> QTableWidgetItem:
-    """The number cell: centered, bold. How many of the user's skills the ad names (spec section 29), in green; a
-    score of an older version (an application) in the colour of its band."""
-    item = QTableWidgetItem(str(row["score"]))
-    item.setTextAlignment(Qt.AlignCenter)
-    item.setForeground(QColor(style.LIST_COLORS["have"] if "tags" in row["evaluation"]
-                              else style.score_colors(row["score"])[1]))
-    font = item.font()
-    font.setBold(True)
-    item.setFont(font)
-    return item
 
 
 def _fill_table(table: QTableWidget, rows: list[dict], values, selected_url: str | None) -> None:
@@ -237,7 +223,7 @@ class MainWindow(QMainWindow):
 
         self.table = job_cards.make_job_list()  # a job a card (spec section 30)
         self.table.itemSelectionChanged.connect(self.on_select)
-        self.applied_table = _make_table(APPLIED_COLUMNS, 5)
+        self.applied_table = _make_table(APPLIED_COLUMNS)
         self.applied_table.itemSelectionChanged.connect(self.on_select_applied)
         self.applied_empty = _label("muted")
         self.applied_empty.setText("No applications yet. When you apply to a job, click I applied in its card: it "
@@ -680,7 +666,7 @@ class MainWindow(QMainWindow):
             title = QTableWidgetItem(("⊘ " if row["closed"] else "") + row["title"])
             if row["closed"]:  # taken down from a source that returns its whole list
                 title.setForeground(QColor(style.COLORS["muted"]))
-            return [row["applied_at"], title, row["company"], status, waiting, _score_item(row)]
+            return [row["applied_at"], title, row["company"], status, waiting]
 
         _fill_table(self.applied_table, self.applied, values, selected)
         self.applied_tab.setText(f"My applications · {len(self.applied)}")

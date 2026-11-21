@@ -20,7 +20,7 @@ COLORS = {
 
 GAP = 12  # one spacing: from the window edges and between blocks
 
-# Green for what you have, red for what you don't: the Insights bars, the number of your skills in the list
+# Green for what you have, red for what you don't: the Insights bars
 LIST_COLORS = {"have": "#4ade80", "missing": "#f87171"}
 # Your CV's technologies in a job's description; the others stay plain text
 SKILL_COLOR = "#4ade80"
@@ -30,20 +30,6 @@ LEVEL_COLORS = {"Intern": ("#0c4a6e", "#7dd3fc"), "Junior": ("#14532d", "#4ade80
 # Application status colors: (pill background, text color) for waiting, accepted, rejected
 STATUS_COLORS = {"applied": ("#0c4a6e", "#7dd3fc"), "accepted": ("#14532d", "#4ade80"),
                  "rejected": ("#7f1d1d", "#fca5a5")}
-
-# Score colors of older versions (an application keeps its score): (pill background, text color)
-_GOOD = ("#14532d", "#4ade80")
-_OK = ("#0c4a6e", "#7dd3fc")
-_MAYBE = ("#713f12", "#fcd34d")
-
-
-def score_colors(score: int) -> tuple[str, str]:
-    """Score colors: 8–10 green, 7 blue, lower amber."""
-    if score >= 8:
-        return _GOOD
-    if score >= 7:
-        return _OK
-    return _MAYBE
 
 
 STYLESHEET = """
