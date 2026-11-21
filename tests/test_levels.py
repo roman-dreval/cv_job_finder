@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from job_finder import levels
@@ -104,3 +106,75 @@ def test_where_the_level_comes_from():
     assert levels.describe(job("Tester/ka (Junior-Medior)")) == "Junior, mid: named in the title"
     assert levels.describe(job("Backend Developer", "Himalayas", "Mid-level")) == "Mid-level: Himalayas says so"
     assert levels.describe(job("Backend Developer")) == ""
+
+
+@pytest.mark.parametrize("title, expected", [
+    # Ladders by number: I is the first step, II the second…
+    ("Software Engineer I", {"junior"}),
+    ("Software Engineer II - Full Stack (Remote Eligible)", {"mid"}),
+    ("Software Engineer III (Cloud)", {"senior"}),
+    ("Machine Learning Engineer - IV (Biometrics)", {"lead"}),
+    ("L1 Technical Support Engineer (Spanish-Speaking)", {"junior"}),
+    ("Technical Support Engineer L2", {"mid"}),
+    ("Linux Developer L3 Support", {"senior"}),
+    ("Support Engineer, Level 1", {"junior"}),
+    # Other names of the same levels
+    ("Associate Software Engineer", {"junior"}),
+    ("Applied AI Product Associate, Technical", {"junior"}),
+    ("Early Career Software Engineer", {"junior"}),
+    ("Fresher Python Developer", {"junior"}),
+    ("Začínající Datový Analytik", {"junior"}),
+    ("Začínajúci programátor", {"junior"}),
+    ("Młodszy programista Python", {"junior"}),
+    ("Berufseinsteiger Softwareentwicklung (m/w/d)", {"junior"}),
+    ("Praktikum Softwareentwicklung", {"intern"}),
+    ("Industrial Placement – Software Engineering", {"intern"}),
+    ("Co-op Student, Software Development", {"intern"}),
+    ("Middle SEO Specialist", {"mid"}),
+    ("Junior/Mid-weight GenAI Engineer", {"junior", "mid"}),
+    ("Experienced Developer", {"mid"}),
+    ("Zkušený programátor Python", {"mid"}),
+    ("Starszy programista Python", {"senior"}),
+    ("Team Leader Backend", {"lead"}),
+    ("Teamleiter Softwareentwicklung", {"lead"}),
+    ("Team lídr vývoje", {"lead"}),
+])
+def test_more_names_of_a_level(title, expected):
+    assert levels.named(title) == expected
+
+
+@pytest.mark.parametrize("title", [
+    "Account Manager Mid Market",  # the size of the client, not a level
+    "JR-226156 Azure AI Foundry Engineer",  # a requisition number
+    "I/O Systems Engineer",
+    "Associate Manager, Internal Audit",  # a manager, not a beginner
+    "Coop Retail Data Analyst",  # a shop chain
+    "Python vývojář - V Praze",
+])
+def test_more_words_that_only_look_like_a_level(title):
+    assert levels.named(title) == set()
+
+
+@pytest.mark.parametrize("text", [
+    "Pozice je vhodná i pro absolventy.",
+    "Hledáme kolegu na začátku kariéry.",
+    "Praxe není podmínkou.",
+    "Pozícia je vhodná aj pre študentov.",
+    "No prior experience is required.",
+    "This role is ideal for recent graduates.",
+    "An entry-level position in our backend team.",
+])
+def test_an_ad_that_welcomes_beginners_is_for_them(text):
+    plain = replace(job("Python Developer"), description=text)
+    assert levels.group(plain, BEGINNER) == levels.MINE
+    assert levels.group(replace(plain, source="We Work Remotely"), BEGINNER) == levels.MINE
+    assert levels.describe(plain).startswith("Intern, junior: the ad says «")
+
+
+def test_the_title_and_the_site_say_more_than_the_text():
+    text = "This role is ideal for recent graduates."
+    assert levels.group(replace(job("Senior Python Developer"), description=text), BEGINNER) == levels.OTHER
+    site = replace(job("Python Developer", "Himalayas", "Mid-level"), description=text)
+    assert levels.group(site, BEGINNER) == levels.OTHER
+    assert levels.group(replace(job("Python Developer"), description="We build great things."), BEGINNER) == \
+        levels.UNKNOWN
