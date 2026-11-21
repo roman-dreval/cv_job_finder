@@ -24,6 +24,8 @@ GAP = 12  # one spacing: from the window edges and between blocks
 LIST_COLORS = {"have": "#4ade80", "missing": "#f87171"}
 # Your CV's technologies in a job's description; the others stay plain text
 SKILL_COLOR = "#4ade80"
+# A job's level mark in the list: (background, text); other levels in the cards' grey
+LEVEL_COLORS = {"Intern": ("#0c4a6e", "#7dd3fc"), "Junior": ("#14532d", "#4ade80")}
 
 # Application status colors: (pill background, text color) for waiting, accepted, rejected
 STATUS_COLORS = {"applied": ("#0c4a6e", "#7dd3fc"), "accepted": ("#14532d", "#4ade80"),
@@ -78,6 +80,8 @@ QHeaderView::section {{ background: {panel}; color: {muted}; font-weight: 600; b
 QFrame#card, QFrame#foundCard {{ background: {panel}; border: 1px solid {border}; border-radius: 8px; }}
 QFrame#toast {{ background: {alt}; border: 1px solid {border}; border-radius: 8px; }}
 QFrame#foundCard QTableWidget {{ border: none; border-top: 1px solid {border}; border-radius: 0; }}
+QTableWidget#jobList {{ selection-background-color: transparent; }}
+QTableWidget#jobList::item:selected {{ background: transparent; }}
 QLineEdit#search {{ background: {bg}; border: 1px solid {border}; border-radius: 6px; padding: 5px 10px;
                     selection-background-color: {accent_soft}; }}
 QLineEdit#search:focus {{ border-color: {accent}; }}

@@ -9,13 +9,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QSystemTrayIcon
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QPushButton, QStyle, QStyleOptionViewItem,
+                               QSystemTrayIcon)
 
 from helpers import use_settings
 
-from job_finder import config, db, grounding, settings, settings_window, style, updates, worker
+from job_finder import config, db, grounding, job_cards, settings, settings_window, style, updates, worker
 from job_finder.__main__ import tell_running_instance
 from job_finder.sources import Job
 from job_finder.window import MainWindow, days_waiting, plural_days
@@ -62,7 +63,7 @@ def row(url, score, published="2026-10-01"):
 
 
 def titles(w):
-    return [w.table.item(i, 1).text() for i in range(w.table.rowCount())]
+    return [w.table.item(i, 0).text() for i in range(w.table.rowCount())]
 
 
 def show(window, *rows):
@@ -75,7 +76,8 @@ def show(window, *rows):
 def card_row(url, tags, published="2026-10-01"):
     """A row with a card of this version: the user's skills its ad names (spec section 29)."""
     r = row(url, len(tags), published)
-    r["evaluation"] = {"score": len(tags), "tags": list(tags), "level": "Junior: named in the title"}
+    r["evaluation"] = {"score": len(tags), "tags": list(tags), "level": "Junior: named in the title",
+                       "badge": "Junior"}
     return r
 
 
@@ -122,11 +124,14 @@ def test_hide_removes_row(window, monkeypatch):
     assert window.current is None
 
 
-def test_the_number_of_skills_is_green_and_an_old_score_keeps_its_band(window):
-    show(window, card_row("a", ["Python", "SQL"], "2026-10-02"), row("b", 5))
-    assert window.table.item(0, 0).text() == "2"
-    assert window.table.item(0, 0).foreground().color().name() == style.LIST_COLORS["have"]
-    assert window.table.item(1, 0).foreground().color().name() == style.score_colors(5)[1]  # an application of 1.6
+def test_a_job_is_a_card_with_its_level(window):
+    r = card_row("a", ["Python"], days_ago(1))
+    r["city"] = "Remote (Albania, Andorra, Austria …)"
+    show(window, r)
+    assert window.table.columnCount() == 1 and window.table.horizontalHeader().isHidden()  # no Tags, no columns
+    item = window.table.item(0, 0)
+    assert item.text() == "Job a" and item.data(job_cards.META_ROLE) == "ACME · Remote"
+    assert (item.data(job_cards.AGE_ROLE), item.data(job_cards.BADGE_ROLE)) == ("1 day ago", "Junior")
 
 
 def test_empty_state_until_row_selected(window):
@@ -219,8 +224,8 @@ def test_thresholds_come_from_settings(window):
     add_found("c", 3, published=days_ago(9))
     window.load_rows()
     assert titles(window) == ["Job c", "Job b"]  # a names too few of the skills
-    assert window.table.item(1, 1).foreground().color().name() == style.COLORS["muted"]  # older than 10 days
-    assert window.table.item(0, 1).foreground().color().name() != style.COLORS["muted"]
+    assert window.table.item(1, 0).foreground().color().name() == style.COLORS["muted"]  # older than 10 days
+    assert window.table.item(0, 0).foreground().color().name() != style.COLORS["muted"]
     add_found("x", 8)
     db.apply("x")
     set_applied_at("x", 6)
@@ -337,7 +342,7 @@ def test_new_rows_marked_and_counted(window):
     add_found("b", 7)
     window.load_rows()
     assert titles(window) == ["• Job a", "Job b"]
-    assert window.table.item(0, 1).font().bold() and not window.table.item(1, 1).font().bold()
+    assert window.table.item(0, 0).font().bold() and not window.table.item(1, 0).font().bold()
     assert window.found_tab.text() == "Found · 2 (+1)"
 
 
@@ -427,7 +432,6 @@ def test_english_window_texts(window):
     assert window.windowTitle() == "Job Finder"
     assert window.refresh_button.text() == "Refresh" and window.cv_button.text() == "My CV"
     headers = lambda table: [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]
-    assert headers(window.table) == ["Tags", "Job", "Company", "Location", "Posted"]
     assert window.hide_gone_button.text() == "Hide removed"
     assert headers(window.applied_table) == ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
     assert [b.text() for b in (window.open_button, window.apply_button, window.hide_button,
@@ -448,16 +452,13 @@ def test_application_card_fits_window_width(window):
     assert window.minimumSizeHint().width() <= 1200
 
 
-def test_long_location_does_not_squeeze_job_title(window):
-    # A remote job open to many regions must not push the title column down to a few letters
+def test_a_long_remote_place_is_just_remote_in_the_list(window):
     long_city = row("a", 8)
     long_city["city"] = "Remote: APAC, EMEA, LATAM, Canada, USA, Australia, New Zealand"
     show(window, long_city)
-    show(window, row("b", 7))
-    window.resize(1200, 750)
-    window.show()
-    QApplication.processEvents()
-    assert window.table.columnWidth(1) > window.table.columnWidth(3)
+    assert window.table.item(0, 0).data(job_cards.META_ROLE) == "ACME · Remote"
+    window.table.selectRow(0)
+    assert window.facts["city"].text() == long_city["city"]  # the card on the right keeps all of it
 
 
 def bar_texts(rows):
@@ -523,16 +524,16 @@ def days_ago(n):
     return (date.today() - timedelta(days=n)).isoformat()
 
 
-def test_posted_column_shows_age_and_reposted(window):
+def test_the_card_shows_the_age_and_reposted(window):
     bumped = row("b", 7, days_ago(0))
     bumped["first_seen"] = days_ago(30)
     for r in (row("a", 8, days_ago(0)), bumped, row("c", 6, days_ago(25))):
         show(window, r)
-    assert window.table.horizontalHeaderItem(4).text() == "Posted"
-    posted = {window.table.item(i, 1).text(): window.table.item(i, 4).text() for i in range(window.table.rowCount())}
+    posted = {window.table.item(i, 0).text(): window.table.item(i, 0).data(job_cards.AGE_ROLE)
+              for i in range(window.table.rowCount())}
     assert posted == {"Job a": "today", "Job b": "30 days ago · reposted", "Job c": "25 days ago"}
-    stale = next(i for i in range(window.table.rowCount()) if window.table.item(i, 1).text() == "Job c")
-    assert window.table.item(stale, 1).foreground().color().name() == style.COLORS["muted"]
+    stale = next(i for i in range(window.table.rowCount()) if window.table.item(i, 0).text() == "Job c")
+    assert window.table.item(stale, 0).foreground().color().name() == style.COLORS["muted"]
 
 
 def test_filters_change_visible_rows_and_the_list_is_always_newest_first(window):
@@ -540,10 +541,9 @@ def test_filters_change_visible_rows_and_the_list_is_always_newest_first(window)
     other["company"] = "Globex"
     for r in (row("a", 9, days_ago(20)), other, row("c", 7, days_ago(3))):
         show(window, r)
-    assert window.shown_label.isHidden()
     window.search.setText("globex")
     assert titles(window) == ["Job b"]
-    assert window.shown_label.text() == "1 of 3 shown" and not window.shown_label.isHidden()
+    assert not [label for label in window.found_card.findChildren(QLabel) if label.text().endswith(" shown")]
     window.search.setText("")
     window.freshness_buttons.button(0).click()  # 7d
     assert titles(window) == ["Job b", "Job c"]  # newest first
@@ -917,15 +917,15 @@ def test_gone_job_shown_muted_with_a_note(window):
         conn.execute("UPDATE jobs SET published = ?, first_seen = ?", (date.today().isoformat(),) * 2)
     db.save_jobs("src-a", [])  # "a" is no longer in its source's list
     window.load_rows()
-    rows = {window.table.item(i, 1).text(): i for i in range(window.table.rowCount())}
+    rows = {window.table.item(i, 0).text(): i for i in range(window.table.rowCount())}
     assert set(rows) == {"Job a", "Job b"}  # still in the list for a week
     gone = rows["Job a"]
-    assert "no longer listed" in window.table.item(gone, 4).text()
-    assert window.table.item(gone, 1).foreground().color().name() == style.COLORS["muted"]
+    assert "no longer listed" in window.table.item(gone, 0).data(job_cards.AGE_ROLE)
+    assert window.table.item(gone, 0).foreground().color().name() == style.COLORS["muted"]
     window.table.selectRow(gone)
     assert not window.d_gone.isHidden() and "src-a" in window.d_gone.text() and "check" in window.d_gone.text()
-    assert "no longer listed" not in window.table.item(rows["Job b"], 4).text()
-    assert window.table.item(rows["Job b"], 1).foreground().color().name() != style.COLORS["muted"]
+    assert "no longer listed" not in window.table.item(rows["Job b"], 0).data(job_cards.AGE_ROLE)
+    assert window.table.item(rows["Job b"], 0).foreground().color().name() != style.COLORS["muted"]
     window.table.selectRow(rows["Job b"])
     assert window.d_gone.isHidden()
 
@@ -1179,12 +1179,15 @@ def test_new_skills_count_the_cards_again_without_a_download(window, monkeypatch
     s = use_settings(config.CV_PATH)  # skills: Python
     list_job("j", description="Python and SQL.")
     window.load_rows()
-    assert window.table.item(0, 0).text() == "1"
+    window.table.selectRow(0)
+    assert window.facts["tags"].text() == "Python"
     saving_settings(monkeypatch, replace(s, skills=["Python", "SQL"]))
     passes = background_pass(window, monkeypatch)
     window.settings_button.click()
     assert passes == [True] and window.status_label.text() == "Done: 1 job for you"
-    assert window.table.item(0, 0).text() == "2"
+    window.table.clearSelection()
+    window.table.selectRow(0)
+    assert window.facts["tags"].text() == "Python · SQL"
 
 
 def test_the_description_keeps_its_layout_and_colours_technologies(window):
@@ -1213,19 +1216,32 @@ def test_only_the_users_jobs_are_in_the_list(window):
     list_job("senior", "Senior Python dev", "Python.")
     list_job("java", "Junior Java dev", "Java and SQL.")
     window.load_rows()
-    assert titles(window) == ["Junior Python dev"] and window.table.item(0, 0).text() == "2"
-    assert window.found_tab.text() == "Found · 1" and window.shown_label.isHidden()
+    assert titles(window) == ["Junior Python dev"]
+    assert window.table.item(0, 0).data(job_cards.BADGE_ROLE) == "Junior" and window.found_tab.text() == "Found · 1"
 
 
-def test_a_long_company_does_not_squeeze_the_job_title(window):
-    # With real company names the title column used to shrink to a few letters
-    long = row("a", 8)
+def test_the_cards_paint_every_kind_of_job(window):
+    long = card_row("a", ["Python"], days_ago(0))
+    long["title"] = "Junior Python Backend Developer for Payments, Risk and Reporting " * 3
     long["company"] = "Banco Plata, S.A., Institución de Banca Múltiple de la República Dominicana"
-    show(window, long)
-    window.resize(1200, 750)
-    window.show()
-    QApplication.processEvents()
-    assert window.table.columnWidth(2) == 150 and window.table.columnWidth(1) > 200
+    old = card_row("b", [], days_ago(40))  # muted
+    no_mark = row("c", 1, days_ago(2))  # a card with no badge
+    mid = card_row("d", ["Python"], days_ago(3))
+    mid["evaluation"]["badge"] = "Mid"
+    mid["company"] = mid["city"] = ""
+    show(window, long, old, no_mark, mid)
+    delegate = window.table.itemDelegate()
+    assert isinstance(delegate, job_cards.JobCardDelegate)
+    pixmap = QPixmap(600, job_cards.CARD_HEIGHT)
+    states = (QStyle.State_Selected, QStyle.State_MouseOver, QStyle.State_None, QStyle.State_None)
+    for i, state in enumerate(states):
+        option = QStyleOptionViewItem()
+        option.rect = QRect(0, 0, 600, job_cards.CARD_HEIGHT)
+        option.font = window.table.font()
+        option.state = state
+        painter = QPainter(pixmap)
+        delegate.paint(painter, option, window.table.model().index(i, 0))  # called here, an error fails the test
+        painter.end()
 
 
 def test_saves_during_one_pass_add_up(window, monkeypatch):

@@ -12,13 +12,12 @@ from PySide6.QtWidgets import (
     QStackedWidget, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from job_finder import config, db, description, freshness, grounding, insights, settings, sources, style, updates
+from job_finder import (config, db, description, freshness, grounding, insights, job_cards, settings, sources, style,
+                        updates)
 from job_finder.flow_layout import FlowLayout
 from job_finder.settings import Settings
 from job_finder.worker import Worker, read_cv, scoring_key
 
-COLUMNS = ["Tags", "Job", "Company", "Location", "Posted"]  # Tags: how many of the user's skills the ad mentions
-FOUND_WIDTHS = {2: 150, 3: 105, 4: 115}  # the found list's columns of a fixed width: company, location, posted
 APPLIED_COLUMNS = ["Applied", "Job", "Company", "Status", "Days waiting", "Score"]
 ROW_HEIGHT = 34  # a row of the lists
 STATUS_TEXT = {"applied": "Waiting", "accepted": "Accepted", "rejected": "Rejected"}
@@ -236,14 +235,7 @@ class MainWindow(QMainWindow):
         top.addWidget(self.cv_button)
         top.addWidget(self.settings_button)
 
-        self.table = _make_table(COLUMNS, 0)
-        # A long company name, list of remote regions or "reposted · no longer listed" must not squeeze the title:
-        # fixed widths, the rest is elided (the full text is in the card)
-        for column, width in FOUND_WIDTHS.items():
-            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.Interactive)
-            self.table.setColumnWidth(column, width)
-        self.table.setWordWrap(False)
-        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # the title column takes what is left
+        self.table = job_cards.make_job_list()  # a job a card (spec section 30)
         self.table.itemSelectionChanged.connect(self.on_select)
         self.applied_table = _make_table(APPLIED_COLUMNS, 5)
         self.applied_table.itemSelectionChanged.connect(self.on_select_applied)
@@ -443,7 +435,7 @@ class MainWindow(QMainWindow):
         return card
 
     def _build_found(self) -> QFrame:
-        """Found list in its own card: filter header, the table (or "No jobs match the filters"), the shown count."""
+        """Found list in its own card: filter header, the cards (or "No jobs match the filters")."""
         self.search = QLineEdit()
         self.search.setObjectName("search")
         self.search.setPlaceholderText("Search title, company or location")
@@ -478,9 +470,6 @@ class MainWindow(QMainWindow):
         self.found_pages = QStackedWidget()  # 0: the table, 1: nothing passes the filters
         self.found_pages.addWidget(self.table)
         self.found_pages.addWidget(self.no_match)
-        self.shown_label = _label("muted")
-        self.shown_label.setContentsMargins(14, 6, 14, 8)
-        self.shown_label.hide()
         card = QFrame()
         card.setObjectName("foundCard")
         self.found_card = card
@@ -489,7 +478,6 @@ class MainWindow(QMainWindow):
         box.setSpacing(0)
         box.addWidget(header)
         box.addWidget(self.found_pages, 1)
-        box.addWidget(self.shown_label)
         return card
 
     def _build_undo(self) -> None:
@@ -643,13 +631,14 @@ class MainWindow(QMainWindow):
             self.visible = [row for row in self.visible if not row.get("gone_at")]
 
         def values(row):
+            """A job's card: the title (new: bold, with a dot), the company and place, the age, the level mark."""
             title = (REPOST_MARK if self._previous_application(row) else "") + row["title"]
-            title_item = QTableWidgetItem(title)
+            item = QTableWidgetItem(title)
             if row["url"] in self.new_urls:
-                title_item.setText(NEW_MARK + title)
-                font = title_item.font()
+                item.setText(NEW_MARK + title)
+                font = item.font()
                 font.setBold(True)
-                title_item.setFont(font)
+                item.setFont(font)
             day = freshness.job_date(row["published"], row.get("first_seen", ""))
             posted = freshness.age_text(day, today)
             if freshness.is_reposted(row["published"], row.get("first_seen", "")):
@@ -657,19 +646,17 @@ class MainWindow(QMainWindow):
             gone = bool(row.get("gone_at"))
             if gone:
                 posted += " · no longer listed"
-            items = [title_item, QTableWidgetItem(row["company"]), QTableWidgetItem(row["city"]),
-                     QTableWidgetItem(posted)]
+            item.setData(job_cards.META_ROLE, job_cards.meta_line(row["company"], row["city"]))
+            item.setData(job_cards.AGE_ROLE, posted)
+            item.setData(job_cards.BADGE_ROLE, row["evaluation"].get("badge", ""))
             age = freshness.age_days(day, today)
-            if gone or (age is not None and age > limits.stale_job_days):  # old or gone: muted, the number keeps its colour
-                for item in items:
-                    item.setForeground(QColor(style.COLORS["muted"]))
-            return [_score_item(row), *items]
+            if gone or (age is not None and age > limits.stale_job_days):  # old or gone: the title muted
+                item.setForeground(QColor(style.COLORS["muted"]))
+            return [item]
 
         _fill_table(self.table, self.visible, values, selected)
         new = sum(1 for row in self.visible if row["url"] in self.new_urls)
         self.found_tab.setText(f"Found · {len(self.visible)}" + (f" (+{new})" if new else ""))
-        self.shown_label.setText(f"{len(self.visible)} of {len(self.rows)} shown")
-        self.shown_label.setVisible(len(self.visible) < len(self.rows))
         self.found_pages.setCurrentIndex(1 if self.rows and not self.visible else 0)
         if selected and selected not in (row["url"] for row in self.visible):
             self.show_details(None)
