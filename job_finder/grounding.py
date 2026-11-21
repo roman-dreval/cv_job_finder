@@ -54,12 +54,14 @@ def _tags(base: str, skill_list: list[str]) -> list[str]:
 
 
 def card(job: Job, s: Settings) -> dict:
-    """A job as the list sees it (spec section 29). score: how many of the user's skills its ad names when it is in
-    the list, 0 when it isn't (it doesn't name the main skill, or not the user's level)."""
+    """A job as the list sees it (spec sections 29, 30). score: how many of the user's skills its ad names when it is
+    in the list, 0 when it isn't (it doesn't name the main skill, or not the user's level); badge: the list's level
+    mark."""
     base = _base_forms(f"{job.title}\n{job.description}")
     found = _tags(base, s.skills)
     listed = bool(_tags(base, [s.main_skill])) and levels.fits(job, s)
-    return {"score": len(found) if listed else 0, "tags": found, "level": levels.describe(job)}
+    return {"score": len(found) if listed else 0, "tags": found, "level": levels.describe(job),
+            "badge": levels.badge(job, s)}
 
 
 def spans(text: str) -> list[tuple[int, int, str]]:

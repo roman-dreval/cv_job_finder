@@ -42,6 +42,8 @@ WELCOME = re.compile(
 # How a site names the level of its job (Himalayas)
 SITE = {"entry-level": {"intern", "junior"}, "mid-level": {"mid"}, "senior": {"senior"}, "manager": {"lead"},
         "director": {"lead"}, "executive": {"lead"}}
+# The list's mark names one level: a job for intern and junior alike (a graduate, entry-level) is a Junior job
+BADGE_ORDER = ("junior", "intern", "mid", "senior", "lead")
 
 
 def named(text: str) -> set[str]:
@@ -77,6 +79,13 @@ def fits(job: Job, s: Settings) -> bool:
     """Whether the job is of one of the user's levels. The title is the employer's own word, the site's level the
     next best, then the ad's words about beginners; a job that names no level is nobody's."""
     return bool(_levels(job)[0] & (set(s.levels) or {"junior"}))
+
+
+def badge(job: Job, s: Settings) -> str:
+    """The level mark of the list (spec section 30): the user's level the job is of, "Junior", "Intern", "Mid"…;
+    "" when it is of none of them."""
+    mine = _levels(job)[0] & (set(s.levels) or {"junior"})
+    return next((level.capitalize() for level in BADGE_ORDER if level in mine), "")
 
 
 def describe(job: Job) -> str:

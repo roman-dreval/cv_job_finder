@@ -171,3 +171,17 @@ def test_the_title_and_the_site_say_more_than_the_text():
     assert not levels.fits(replace(job("Senior Python Developer"), description=text), BEGINNER)
     assert not levels.fits(replace(job("Python Developer", "Himalayas", "Mid-level"), description=text), BEGINNER)
     assert not levels.fits(replace(job("Python Developer"), description="We build great things."), BEGINNER)
+
+
+# The list's level mark (spec section 30)
+
+def test_the_mark_is_the_users_level():
+    assert levels.badge(job("Python Intern"), BEGINNER) == "Intern"
+    assert levels.badge(job("Junior Python dev"), BEGINNER) == "Junior"
+    assert levels.badge(job("Graduate Python Engineer"), BEGINNER) == "Junior"  # intern and junior alike: Junior
+    assert levels.badge(job("Backend Developer", "Himalayas", "Entry-level"), BEGINNER) == "Junior"
+    welcome = replace(job("Python vývojář"), description="Pozice je vhodná i pro absolventy.")
+    assert levels.badge(welcome, BEGINNER) == "Junior"
+    assert levels.badge(job("Senior Python dev"), BEGINNER) == ""  # not the user's level: no mark
+    assert levels.badge(job("Mid Python dev"), Settings(levels=["mid"])) == "Mid"
+    assert levels.badge(job("Junior Python dev"), Settings(levels=[])) == "Junior"  # none chosen counts as junior

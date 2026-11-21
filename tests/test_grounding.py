@@ -87,7 +87,8 @@ def test_a_long_english_ad_is_not_searched_for_czech_endings(monkeypatch):
 
 def test_a_job_with_the_main_skill_and_the_users_level_is_in_the_list():
     card = grounding.card(ad("Junior Backend Developer", "Python, SQL and Docker."), S)
-    assert card == {"score": 3, "tags": ["Python", "SQL", "Docker"], "level": "Junior: named in the title"}
+    assert card == {"score": 3, "tags": ["Python", "SQL", "Docker"], "level": "Junior: named in the title",
+                    "badge": "Junior"}
 
 
 def test_without_the_main_skill_or_the_level_a_job_is_not_listed():

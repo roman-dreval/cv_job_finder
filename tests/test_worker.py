@@ -44,7 +44,8 @@ def test_a_pass_puts_the_users_jobs_into_the_list_at_once(setup, monkeypatch):
     w.listed.connect(urls.extend)
     assert w._refresh() == "Done: 1 job for you"
     assert urls == ["mine"]  # the main skill and the user's level
-    assert listed() == {"mine": {"score": 2, "tags": ["Python", "SQL"], "level": "Junior: named in the title"}}
+    assert listed() == {"mine": {"score": 2, "tags": ["Python", "SQL"], "level": "Junior: named in the title",
+                                 "badge": "Junior"}}
     # The other jobs have their card too, so they aren't looked at again
     assert db.pending_jobs(worker.scoring_key()) == []
     monkeypatch.setattr(grounding, "card", lambda *args: pytest.fail("nothing new to sort"))
@@ -121,7 +122,8 @@ def test_recount_follows_new_levels_and_skills(setup):
     s = settings.load()
     settings.save(replace(s, levels=["senior"], skills=["Python", "Docker"]))
     assert worker.recount(settings.load()) == 4
-    assert listed() == {"senior": {"score": 1, "tags": ["Python"], "level": "Senior: named in the title"}}
+    assert listed() == {"senior": {"score": 1, "tags": ["Python"], "level": "Senior: named in the title",
+                                   "badge": "Senior"}}
 
 
 def test_a_pass_after_new_settings_counts_the_cards_first(setup, monkeypatch):
