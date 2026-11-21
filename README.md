@@ -33,8 +33,8 @@ fast.
   praktikant, brigáda, absolvent, graduate, working student, Werkstudent. Junior: entry-level, new grad, early
   career, začínající, Associate Engineer, Engineer I, L1. The same for mid, senior and lead, so a "Senior" or
   "Engineer III" job never slips in.
-- **Your skills counted.** The **Tags** column shows how many of your skills the ad names; **Best** puts the ads
-  with more of them first, **Newest** (the default) the fresh ones.
+- **A calm list.** Each job is a card: the title and how fresh it is, then the company, the place and its level,
+  **Intern** or **Junior**. The newest come first; the card on the right shows which of your skills the ad names.
 - **In seconds, on any computer.** No AI model and no graphics card: the list is ready right after the download.
 - **Old jobs spotted.** Sites bump old listings so they look new; the app remembers when it first saw a job
   and marks reposts.
@@ -53,7 +53,9 @@ fast.
   the ads with a local model took an hour and still judged them oddly. LM Studio and the model aren't needed any
   more: you can delete the model in LM Studio → My Models, or LM Studio itself.
 - **Many more names of each level**, and an ad's own words welcoming beginners count as your level.
-- **The card** shows the level and who names it, your skills the ad names, and the ad itself right away.
+- **A calmer list**: each job is a card with its level mark, Intern or Junior, and no numbers; the newest come first.
+- **The card** shows the level and who names it, your skills the ad names, and the ad itself right away, with only
+  your CV's technologies in green.
 - **Settings** ask only what the list needs: your CV and skills, the city, remote and your levels.
 
 <details>
@@ -103,10 +105,10 @@ installs into your user folder and adds shortcuts to the desktop and the Start m
 - **Settings**, at the top of the window, changes anything from the setup. New skills or levels update the list
   in a few seconds; a new city, level or main skill also starts a new search.
 - **The card** shows the job's level and who names it (the title, the site or the ad's words), your skills the ad
-  names, and the description: it keeps the site's paragraphs, headings and lists, and colours the technologies,
-  green if your CV has them, red if not.
+  names, and the description: it keeps the site's paragraphs, headings and lists, and colours your CV's
+  technologies green.
 
-  ![A job's description with the technologies coloured](docs/screenshots/description.png)
+  ![A job's description with your CV's technologies in green](docs/screenshots/description.png)
 
 - **Your CV** is copied into the app when you choose it, so the app keeps working if the file is moved,
   deleted or open in another program. When you edit the file itself, the app notices it on the next refresh.
