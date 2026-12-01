@@ -7,7 +7,7 @@ import requests
 from job_finder import updates
 
 SETUP = b"the new setup"
-URL = "https://github.com/BuisnessCat/cv_job_finder/releases/download/v9.0.0/JobFinder-Setup.exe"
+URL = "https://github.com/roman-dreval/cv_job_finder/releases/download/v9.0.0/JobFinder-Setup.exe"
 
 
 class FakeResponse:
@@ -66,6 +66,8 @@ def test_a_setup_from_anywhere_else_is_not_downloaded():
     elsewhere = updates.newer_release(release_data(url="https://example.com/JobFinder-Setup.exe"), "1.2.0")
     assert elsewhere == updates.Release("9.0.0")  # a newer version, to be updated by hand
     assert updates.newer_release(release_data(name="Other.exe"), "1.2.0") == updates.Release("9.0.0")
+    old = "https://github.com/BuisnessCat/cv_job_finder/releases/download/v9.0.0/JobFinder-Setup.exe"
+    assert updates.newer_release(release_data(url=old), "1.2.0") == updates.Release("9.0.0")  # moved: anyone may own it
     assert updates.newer_release({"tag_name": "v9.0.0"}, "1.2.0") == updates.Release("9.0.0")
     no_digest = updates.newer_release(release_data(digest=None), "1.2.0")
     assert no_digest.url == URL and no_digest.sha256 == ""  # the size is still checked
@@ -80,7 +82,8 @@ def test_check_asks_github_for_the_latest_release(monkeypatch):
 
     monkeypatch.setattr(updates.requests, "get", get)
     assert updates.check("1.2.0").version == "9.0.0"
-    assert calls == [(updates.config.RELEASES_API, updates.config.HTTP_TIMEOUT)]
+    assert calls == [("https://api.github.com/repos/roman-dreval/cv_job_finder/releases/latest",
+                      updates.config.HTTP_TIMEOUT)]
 
 
 def test_check_stays_quiet_when_it_fails(monkeypatch):

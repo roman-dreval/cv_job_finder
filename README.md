@@ -6,9 +6,9 @@
 
 **Finds the internships and junior jobs for your main skill on seven job sites, every few hours.**
 
-[![Download JobFinder-Setup.exe](https://img.shields.io/badge/Download-JobFinder--Setup.exe-2ea043?style=for-the-badge)](https://github.com/BuisnessCat/cv_job_finder/releases/latest)
+[![Download JobFinder-Setup.exe](https://img.shields.io/badge/Download-JobFinder--Setup.exe-2ea043?style=for-the-badge)](https://github.com/roman-dreval/cv_job_finder/releases/latest)
 
-![Latest release](https://img.shields.io/github/v/release/BuisnessCat/cv_job_finder?color=2ea043)
+![Latest release](https://img.shields.io/github/v/release/roman-dreval/cv_job_finder?color=2ea043)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 ![MIT license](https://img.shields.io/badge/license-MIT-blue)
 
@@ -84,7 +84,7 @@ About 5 minutes. You don't need Python.
 ### Step 1 · Job Finder
 
 Download **JobFinder-Setup.exe** from the
-[latest release](https://github.com/BuisnessCat/cv_job_finder/releases/latest) and run it. It
+[latest release](https://github.com/roman-dreval/cv_job_finder/releases/latest) and run it. It
 installs into your user folder and adds shortcuts to the desktop and the Start menu.
 
 > [!TIP]
@@ -115,8 +115,8 @@ installs into your user folder and adds shortcuts to the desktop and the Start m
 - **Updating:** the app downloads a new version by itself and shows a green **Restart to update** button
   (and a notification, if it's in the tray). Click it: Job Finder closes, updates and opens again in a few
   seconds. If you don't, the update is installed when you quit the app. Your jobs, applications and settings
-  stay: they live in `%LOCALAPPDATA%\Job Finder`, apart from the app. Versions before 1.3.0 can't do this yet:
-  update them once by hand, with the new `JobFinder-Setup.exe` from the latest release.
+  stay: they live in `%LOCALAPPDATA%\Job Finder`, apart from the app. Versions before 2.0.0 can't do this (the
+  project moved on GitHub): update them once by hand, with the new `JobFinder-Setup.exe` from the latest release.
 - **Uninstalling:** Start menu → **Uninstall Job Finder** (it isn't listed in Windows Settings → Apps).
   Your data stays in `%LOCALAPPDATA%\Job Finder`: delete that folder too if you don't need it.
 
@@ -144,7 +144,7 @@ installs into your user folder and adds shortcuts to the desktop and the Start m
 For developers, or if you'd rather not run an unsigned exe. You need Python 3.11.
 
 ```powershell
-git clone https://github.com/BuisnessCat/cv_job_finder.git JobFinder
+git clone https://github.com/roman-dreval/cv_job_finder.git JobFinder
 cd JobFinder
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```

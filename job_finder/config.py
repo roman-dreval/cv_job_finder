@@ -36,9 +36,12 @@ ICON_PATH = APP_DIR / "job_finder" / "icon.ico"
 # This version; bump it together with the GitHub release tag (v1.1.0 = "1.1.0"). The installed app compares it with
 # the latest release and offers the new one
 VERSION = "2.0.0"
-RELEASES_API = "https://api.github.com/repos/BuisnessCat/cv_job_finder/releases/latest"
-RELEASES_PAGE = "https://github.com/BuisnessCat/cv_job_finder/releases/latest"
-RELEASE_DOWNLOADS = "https://github.com/BuisnessCat/cv_job_finder/releases/download/"  # only setups from here
+# The project on GitHub. It moved here from BuisnessCat/cv_job_finder: that name is free for anyone now, so the app
+# neither asks nor downloads from there
+REPOSITORY = "roman-dreval/cv_job_finder"
+RELEASES_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+RELEASES_PAGE = f"https://github.com/{REPOSITORY}/releases/latest"
+RELEASE_DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download/"  # only setups from here
 UPDATE_DIR = DATA_DIR / "update"  # the downloaded setup of the next version, removed after the update
 
 # While the app runs (also hidden in the tray) it looks for new jobs this often
